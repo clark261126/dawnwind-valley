@@ -1,0 +1,443 @@
+diff --git a/game/index.html b/game/index.html
+--- a/game/index.html
++++ b/game/index.html
+@@ -201,6 +201,12 @@
+       font-size: 12px; font-weight: 800; cursor: pointer;
+     }
+     .primary-btn:hover { filter: brightness(1.08); }
++    .secondary-btn {
++      appearance: none; border: 1px solid rgba(148, 163, 184, 0.42); border-radius: 8px; padding: 8px 14px;
++      background: rgba(30, 41, 59, 0.9); color: #e2e8f0;
++      font-size: 12px; font-weight: 700; cursor: pointer;
++    }
++    .secondary-btn:hover { background: rgba(51, 65, 85, 0.95); border-color: #7dd3fc; }
+ 
+     /* Photo Mode */
+     #hud.clean-mode > *:not(#clean-hud-hint) { display: none !important; }
+@@ -347,6 +353,7 @@
+       <div id="dialog-title">Dawnwind Expedition</div>
+       <div id="dialog-body"></div>
+       <div class="dialog-actions">
++        <button id="dialog-restart" class="secondary-btn" style="display:none;">Play Again</button>
+         <button id="dialog-close" class="primary-btn">Continue [Space / E]</button>
+       </div>
+     </div>
+@@ -477,6 +484,7 @@
+         animatedObjects: [], starShards: [],
+ 
+         shardsCollected: 0, stuntJumps: 0, boostRingsHit: 0,
++        ringCombo: 0, ringComboTimer: 0, bestRingCombo: 0, victoryTimers: [],
+         startTimestamp: performance.now(),
+         expeditionFinished: false, cleanHud: false,
+ 
+@@ -501,7 +509,7 @@
+         },
+ 
+         vehicle: {
+-          mesh: null, wheels: [], frontPivots: [], headlightGlows: [], blobShadow: null,
++          mesh: null, wheels: [], frontPivots: [], headlightGlows: [], taillightGlows: [], blobShadow: null,
+           pos: new THREE.Vector3(11.5, 4.4, 21.5), velY: 0,
+           yaw: -2.4, speed: 0, steer: 0, boost: 100,
+           onGround: true, airTime: 0, dustTimer: 0
+@@ -509,10 +517,11 @@
+ 
+         cam: {
+           mode: 'third', // 'third' | 'free'
+-          yaw: 0.0, pitch: 0.19, dist: 9.2, minDist: 3.5, maxDist: 26.0,
++          yaw: 0.0, pitch: 0.19, dist: 9.2, curDist: 9.2, minDist: 3.5, maxDist: 26.0,
+           freePos: new THREE.Vector3(0, 28, 46),
+           locked: false, rightDrag: false, lastX: 0, lastY: 0,
+-          savedPitch: 0.19, savedYaw: 0.0, hasSavedView: false
++          savedPitch: 0.19, savedYaw: 0.0, hasSavedView: false,
++          shakeTimer: 0, shakeMag: 0
+         },
+ 
+         input: { keys: Object.create(null), touchMoveX: 0, touchMoveY: 0, touchJump: false },
+@@ -755,6 +764,30 @@
+             pos.z = b.z - nlx * b.s + nlz * b.c;
+           }
+         }
++      }
++
++      function isCamPointBlocked(x, z, pad) {
++        for (let i = 0; i < state.boxObstacles.length; i++) {
++          const b = state.boxObstacles[i];
++          const dx = x - b.x, dz = z - b.z;
++          const lx = dx * b.c - dz * b.s;
++          const lz = dx * b.s + dz * b.c;
++          if (Math.abs(lx) < b.hw + pad && Math.abs(lz) < b.hd + pad) return true;
++        }
++        for (let i = 0; i < state.obstacles.length; i++) {
++          const ob = state.obstacles[i];
++          if (ob.r < 1.65) continue;
++          const dx = x - ob.x, dz = z - ob.z;
++          const lim = ob.r + pad;
++          if (dx * dx + dz * dz < lim * lim) return true;
++        }
++        return false;
++      }
++
++      function triggerCameraShake(mag, dur) {
++        if (state.cam.mode !== 'third') return;
++        state.cam.shakeMag = Math.max(state.cam.shakeMag, mag);
++        state.cam.shakeTimer = Math.max(state.cam.shakeTimer, dur);
+       }
+ 
+       // ============================================================
+@@ -812,8 +845,9 @@
+           this.playTone(220, 0.24, 'triangle', 0.075, 440);
+           setTimeout(() => this.playTone(330, 0.22, 'sine', 0.06, 520), 65);
+         },
+-        playBoostRing() {
+-          [440, 587.3, 880].forEach((f, idx) => setTimeout(() => this.playTone(f, 0.22, 'triangle', 0.095, f * 1.15), idx * 55));
++        playBoostRing(combo) {
++          const mult = 1 + Math.min(4, Math.max(0, (combo || 1) - 1)) * 0.14;
++          [440, 587.3, 880].forEach((f, idx) => setTimeout(() => this.playTone(f * mult, 0.22, 'triangle', 0.095, f * mult * 1.15), idx * 55));
+         },
+         playQuestFanfare() {
+           [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => setTimeout(() => this.playTone(f, 0.3, 'triangle', 0.095), idx * 90));
+@@ -1186,9 +1220,14 @@
+               if (uNightFactor > 0.08 && h > 0.05) {
+                 float moonDot = max(dot(dir, -sunD), 0.0);
+                 col += vec3(0.85, 0.92, 1.0) * smoothstep(0.9965, 0.999, moonDot) * uNightFactor;
+-                float rnd = hash31(floor(dir * 190.0));
+-                if (rnd > 0.9955) {
+-                  col += vec3(0.88, 0.94, 1.0) * smoothstep(0.05, 0.25, h) * uNightFactor;
++                vec3 sp = dir * 215.0;
++                vec3 cell = floor(sp);
++                float rnd = hash31(cell);
++                if (rnd > 0.9935) {
++                  float d = length(fract(sp) - 0.5);
++                  float star = smoothstep(0.36, 0.05, d) * smoothstep(0.05, 0.25, h);
++                  vec3 sCol = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.94, 0.80), fract(rnd * 97.0));
++                  col += sCol * star * uNightFactor * 1.15;
+                 }
+               }
+               gl_FragColor = vec4(col, 1.0);
+@@ -1838,7 +1877,13 @@
+         r2.rotation.x = Math.PI / 2;
+         const orb = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), new THREE.MeshBasicMaterial({ color: 0xe9d5ff }));
+         const armillary = new THREE.Group();
+-        armillary.add(r1, r2, orb);
++        const peakGlow = new THREE.Sprite(new THREE.SpriteMaterial({
++          map: glowWarmTex, color: 0xc084fc, transparent: true, opacity: 0.0,
++          blending: THREE.AdditiveBlending, depthWrite: false
++        }));
++        peakGlow.scale.set(9.5, 9.5, 1); peakGlow.visible = false;
++        state.nightGlowSprites.push(peakGlow);
++        armillary.add(r1, r2, orb, peakGlow);
+         armillary.position.y = 46.2;
+ 
+         const towerHalo = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.16, 5, 24), haloMat);
+@@ -1905,7 +1950,13 @@
+           addBatchedCyl(MAT.keepTrim, 0.1, 0.1, 4.2, 5, new THREE.Vector3(cx, 21.5, cz), 0, km);
+           const flag = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.25, 0.08), flagMat);
+           flag.position.set(cx + 1.4, 22.8, cz);
+-          dynGroup.add(flag);
++          const brazier = new THREE.Sprite(new THREE.SpriteMaterial({
++            map: glowWarmTex, color: 0xff6b35, transparent: true, opacity: 0.0,
++            blending: THREE.AdditiveBlending, depthWrite: false
++          }));
++          brazier.position.set(cx, 15.2, cz); brazier.scale.set(6.4, 6.4, 1); brazier.visible = false;
++          dynGroup.add(flag, brazier);
++          state.nightGlowSprites.push(brazier);
+           state.animatedObjects.push({ type: 'flag', mesh: flag, phase: idx * 1.3 });
+           addObstacle(kx + cx, kz + cz, 3.9);
+         });
+@@ -2006,6 +2057,20 @@
+         state.fireflies = ffPts;
+ 
+         const pineData = [], broadData = [], rockData = [], grassData = [], flowerData = [];
++        // Alpine ridge pine clusters framing the northern horizon (kept in first slice so Eco mode preserves them)
++        const ridgeClusters = [[-52, -134], [-26, -142], [-6, -148], [16, -144], [38, -138], [58, -128], [-118, -124], [116, -118]];
++        for (let c = 0; c < ridgeClusters.length; c++) {
++          const [rcx, rcz] = ridgeClusters[c];
++          for (let j = 0; j < 6; j++) {
++            const x = rcx + (rand() - 0.5) * 24;
++            const z = rcz + (rand() - 0.5) * 18;
++            const y = getTerrainMeshHeight(x, z);
++            if (y < CONFIG.waterLevel + 2.0 || y > 31.0) continue;
++            if (Math.hypot(x - LANDMARKS.castle.x, z - LANDMARKS.castle.z) < 28) continue;
++            if (Math.hypot(x - LANDMARKS.tower.x, z - LANDMARKS.tower.z) < 20) continue;
++            pineData.push({ x, y, z, s: 0.95 + rand() * 0.75, ry: rand() * 6.28 });
++          }
++        }
+         for (let i = 0; i < 420; i++) {
+           const inForest = i < 165;
+           const x = inForest ? LANDMARKS.forest.x + (rand() - 0.5) * 76 : (rand() - 0.5) * (CONFIG.worldSize - 56);
+@@ -2015,7 +2080,7 @@
+           if (Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z) < 27) continue;
+           // Clear spawn camera corridor so no tree ever photobombs the opening shot!
+           if (Math.abs(x) < 16 && z > 14 && z < 48) continue;
+-          if (Math.hypot(x - (-24), z - (-2)) < 11) continue; // Windmill knoll
++          if (Math.hypot(x - (-16), z - (-26)) < 10) continue; // Relocated Windmill knoll
+           if (Math.hypot(x - LANDMARKS.castle.x, z - LANDMARKS.castle.z) < 26) continue;
+           if (Math.hypot(x - LANDMARKS.tower.x, z - LANDMARKS.tower.z) < 16) continue;
+           if (isNearRoad(x, z, 5.5)) continue;
+@@ -2232,8 +2297,14 @@
+             blending: THREE.AdditiveBlending, depthWrite: false
+           }));
+           sp.position.set(lx, 0.92, 2.35); sp.scale.set(2.8, 2.8, 1); sp.visible = false;
+-          vg.add(hl, tl, sp);
++          const tsp = new THREE.Sprite(new THREE.SpriteMaterial({
++            map: glowWarmTex, color: 0xff3b3b, transparent: true, opacity: 0.0,
++            blending: THREE.AdditiveBlending, depthWrite: false
++          }));
++          tsp.position.set(lx, 0.92, -2.26); tsp.scale.set(1.75, 1.75, 1); tsp.visible = false;
++          vg.add(hl, tl, sp, tsp);
+           state.vehicle.headlightGlows.push(sp);
++          state.vehicle.taillightGlows.push(tsp);
+         });
+ 
+         const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.42, 10);
+@@ -2395,11 +2466,13 @@
+         state.splashDismissed = true;
+         document.getElementById('title-splash').classList.add('hidden');
+       }
+-      function openDialog(speaker, title, body) {
++      function openDialog(speaker, title, body, showRestart) {
+         state.dialogOpen = true;
+         document.getElementById('dialog-speaker').textContent = speaker;
+         document.getElementById('dialog-title').textContent = title;
+         document.getElementById('dialog-body').innerHTML = body;
++        const rBtn = document.getElementById('dialog-restart');
++        if (rBtn) rBtn.style.display = showRestart ? 'inline-block' : 'none';
+         document.getElementById('dialog-overlay').classList.add('open');
+         if (document.pointerLockElement) document.exitPointerLock();
+       }
+@@ -2582,25 +2655,87 @@
+         updateQuestUI();
+       }
+ 
++      function clearVictoryTimers() {
++        while (state.victoryTimers.length) clearTimeout(state.victoryTimers.pop());
++      }
++
+       function showVictoryScorecard() {
+         state.expeditionFinished = true;
+         const secs = Math.max(1, Math.round((performance.now() - state.startTimestamp) / 1000));
+         const mins = Math.floor(secs / 60), rem = secs % 60;
+         const discovered = Object.values(LANDMARKS).filter((l) => l.discovered).length;
++        const rank = (state.shardsCollected >= 12 || (secs <= 180 && state.shardsCollected >= 6)) ? 'S'
++          : ((secs <= 300 || state.shardsCollected >= 4) ? 'A' : 'B');
++        let bestNote = '';
++        try {
++          const prev = JSON.parse(localStorage.getItem('dawnwind_best_v8') || 'null');
++          const isNewBest = !prev || secs < prev.bestSecs;
++          const bestSecs = isNewBest ? secs : prev.bestSecs;
++          const bestCombo = Math.max(state.bestRingCombo, prev ? (prev.bestCombo || 0) : 0);
++          localStorage.setItem('dawnwind_best_v8', JSON.stringify({ bestSecs, bestCombo, rank }));
++          bestNote = `<div style="margin-top:8px;font-size:11px;color:#7dd3fc;">Personal Best: <strong>${Math.floor(bestSecs / 60)}m ${bestSecs % 60}s</strong>${isNewBest ? ' (New Record!)' : ''} · Best Ring Rush: <strong>x${Math.max(1, bestCombo)}</strong></div>`;
++        } catch (e) { /* Offline/sandbox storage unavailable */ }
+         const html = `
+-          <p>You have restored the harmony of Dawnwind Valley! Fireworks light the skies above the plaza.</p>
++          <p>You have restored the harmony of Dawnwind Valley! Rank: <strong style="color:#fbbf24;font-size:15px;">${rank}</strong></p>
+           <div style="margin-top:10px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.06);display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;">
+             <div>Time: <strong>${mins}m ${rem}s</strong></div>
+             <div>Star Shards: <strong>${state.shardsCollected} / 12</strong></div>
+             <div>Landmarks: <strong>${discovered} / 5</strong></div>
+-            <div>Stunts &amp; Rings: <strong>${state.stuntJumps + state.boostRingsHit}</strong></div>
++            <div>Stunts &amp; Rings: <strong>${state.stuntJumps + state.boostRingsHit} (x${Math.max(1, state.bestRingCombo)})</strong></div>
+           </div>
++          ${bestNote}
+         `;
+-        openDialog('Expedition Summary', 'Champion of Dawnwind Valley!', html);
++        openDialog('Expedition Summary', 'Champion of Dawnwind Valley!', html, true);
++        clearVictoryTimers();
+         const vp = new THREE.Vector3(LANDMARKS.village.x, getTerrainMeshHeight(0, 10) + 8, LANDMARKS.village.z);
+         for (let k = 0; k < 4; k++) {
+-          setTimeout(() => spawnBurst(vp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 14, Math.random() * 6, (Math.random() - 0.5) * 14)), [0xfde047, 0x38bdf8, 0xf87171, 0x4ade80], 20, 1.3), k * 320);
+-        }
++          const tid = setTimeout(() => spawnBurst(vp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 14, Math.random() * 6, (Math.random() - 0.5) * 14)), [0xfde047, 0x38bdf8, 0xf87171, 0x4ade80], 20, 1.3), k * 320);
++          state.victoryTimers.push(tid);
++        }
++      }
++
++      function resetExpedition() {
++        clearVictoryTimers();
++        state.questIndex = 0;
++        state.expeditionFinished = false;
++        state.shardsCollected = 0; state.stuntJumps = 0; state.boostRingsHit = 0;
++        state.ringCombo = 0; state.ringComboTimer = 0; state.bestRingCombo = 0;
++        state.towerActivated = false; state.forestActivated = false; state.castleBarrierBroken = false;
++        state.startTimestamp = performance.now();
++        if (state.towerBeam) state.towerBeam.material.opacity = 0.22;
++        if (state.castleBarrier) state.castleBarrier.visible = true;
++        RUNESTONES.forEach((rs) => {
++          rs.lit = false;
++          if (rs.gem) { rs.gem.material.color.setHex(0x334155); rs.gem.material.emissiveIntensity = 0.12; }
++          if (rs.ring) rs.ring.material.opacity = 0.25;
++        });
++        state.starShards.forEach((sh) => { sh.collected = false; sh.mesh.visible = true; });
++        BOOST_RINGS.forEach((br) => { br.cooldown = 0; });
++        for (const k in LANDMARKS) LANDMARKS[k].discovered = (k === 'village');
++        for (let i = 0; i < MAX_PARTICLES; i++) partPool[i].active = false;
++        if (partInst) { partInst.count = 0; partInst.visible = false; }
++
++        const p = state.player, v = state.vehicle;
++        p.inVehicle = false; p.gliding = false; p.vel.set(0, 0, 0); p.yaw = Math.PI; p.coyoteTimer = 0;
++        p.pos.set(0, getTerrainMeshHeight(0, 27.5), 27.5);
++        if (p.mesh) { p.mesh.visible = true; p.mesh.position.copy(p.pos); p.mesh.rotation.y = p.yaw; }
++        if (p.gliderMesh) p.gliderMesh.visible = false;
++        if (p.blobShadow) p.blobShadow.visible = true;
++
++        v.pos.set(11.5, getTerrainMeshHeight(11.5, 21.5), 21.5);
++        v.velY = 0; v.speed = 0; v.steer = 0; v.yaw = -2.4; v.boost = 100; v.airTime = 0; v.onGround = true;
++        if (v.mesh) { v.mesh.position.copy(v.pos); v.mesh.rotation.set(0, v.yaw, 0); }
++
++        state.cam.mode = 'third'; state.cam.yaw = 0.0; state.cam.pitch = 0.19;
++        state.cam.dist = 9.2; state.cam.curDist = 9.2; state.cam.shakeTimer = 0; state.cam.shakeMag = 0;
++        elVehicleHud.classList.remove('visible');
++        elMode.textContent = 'On Foot'; elMode.className = 'mode-pill';
++        elShards.textContent = '✦ 0/12';
++        elLandmarks.textContent = '⚑ 1/5';
++        state.domCache.speed = -1; state.domCache.boost = -1;
++        updateQuestUI();
++        closeDialog();
++        showToast('🧭 New Expedition Started — Good Luck!');
+       }
+ 
+       function getCurrentInteractable() {
+@@ -2696,6 +2831,7 @@
+         state.castleBarrierBroken = true;
+         if (state.castleBarrier) state.castleBarrier.visible = false;
+         AudioEngine.playShatter();
++        triggerCameraShake(0.42, 0.28);
+         spawnBurst(state.castleBarrierPos, [0xf87171, 0xfca5a5, 0xfde047], 28, 1.5);
+         showToast('💥 Obsidian Gate Barrier Shattered!');
+       }
+@@ -2927,6 +3063,7 @@
+         document.getElementById('btn-clean').addEventListener('click', toggleCleanHud);
+         document.getElementById('clean-hud-hint').addEventListener('click', toggleCleanHud);
+         document.getElementById('dialog-close').addEventListener('click', closeDialog);
++        document.getElementById('dialog-restart').addEventListener('click', resetExpedition);
+         minimapCanvas.addEventListener('click', () => {
+           state.minimapFull = !state.minimapFull;
+           elMinimapMode.textContent = state.minimapFull ? 'Full Map [M]' : 'Radar [M]';
+@@ -3015,9 +3152,16 @@
+         v.velY -= CONFIG.gravity * 0.92 * dt;
+         v.pos.y += v.velY * dt;
+ 
++        if (v.onGround && (Math.abs(v.speed) > 0.6 || Math.abs(throttle) > 0.05)) {
++          const slopeSin = clamp((surfAhead.y - surf.y) / 1.9, -0.48, 0.48);
++          v.speed = clamp(v.speed - slopeSin * 9.2 * dt, -14, maxSpd);
++        }
++        if (boostOn) triggerCameraShake(0.045, 0.06);
++
+         if (v.pos.y <= surf.y) {
+           if (!v.onGround && v.airTime > 0.48) {
+             state.stuntJumps++;
++            triggerCameraShake(0.24, 0.18);
+             showToast(`🚀 Stunt Jump! ${v.airTime.toFixed(1)}s Air Time (#${state.stuntJumps})`);
+             AudioEngine.playChime();
+             spawnBurst(v.pos, [0xd1bfa0, 0xf59e0b], 10, 0.65);
+@@ -3169,7 +3313,10 @@
+           const surf = sampleSupportSurface(p.pos.x, p.pos.z);
+           p.wasOnGround = p.onGround;
+           if (p.pos.y <= surf.y) {
+-            if (!p.wasOnGround && p.vel.y < -6.0) spawnBurst(p.pos, [0xd1bfa0, 0x9cb88a], 6, 0.42);
++            if (!p.wasOnGround && p.vel.y < -6.0) {
++              spawnBurst(p.pos, [0xd1bfa0, 0x9cb88a], 6, 0.42);
++              if (p.vel.y < -10.5) triggerCameraShake(0.14, 0.12);
++            }
+             p.pos.y = surf.y; p.vel.y = 0; p.onGround = true; p.coyoteTimer = 0.12;
+             if (p.gliding) {
+               p.gliding = false;
+@@ -3226,15 +3373,38 @@
+         }
+ 
+         const followPos = p.inVehicle ? state.vehicle.pos : p.pos;
+-        const dist = p.inVehicle ? Math.max(cam.dist, 12.0) : cam.dist;
++        const desiredDist = p.inVehicle ? Math.max(cam.dist, 12.0) : cam.dist;
+         _camTarget.set(followPos.x, followPos.y + (p.inVehicle ? 2.2 : 1.75), followPos.z);
+         const cosP = Math.cos(cam.pitch);
+-        const cx = _camTarget.x + Math.sin(cam.yaw) * cosP * dist;
+-        const cy = _camTarget.y + Math.sin(cam.pitch) * dist;
+-        const cz = _camTarget.z + Math.cos(cam.yaw) * cosP * dist;
+-        const groundFloor = getTerrainMeshHeight(cx, cz) + 0.75;
+-
+-        state.camera.position.set(cx, Math.max(cy, groundFloor), cz);
++        const dirX = Math.sin(cam.yaw) * cosP;
++        const dirY = Math.sin(cam.pitch);
++        const dirZ = Math.cos(cam.yaw) * cosP;
++
++        let safeDist = desiredDist;
++        for (let s = 1; s <= 6; s++) {
++          const dTest = (s / 6) * desiredDist;
++          const tx = _camTarget.x + dirX * dTest;
++          const ty = _camTarget.y + dirY * dTest;
++          const tz = _camTarget.z + dirZ * dTest;
++          if (isCamPointBlocked(tx, tz, 0.65) || ty < getTerrainMeshHeight(tx, tz) + 0.45) {
++            safeDist = Math.max(2.4, ((s - 1) / 6) * desiredDist);
++            break;
++          }
++        }
++        cam.curDist = lerp(cam.curDist, safeDist, Math.min(1, dt * (safeDist < cam.curDist ? 18.0 : 6.0)));
++
++        let cx = _camTarget.x + dirX * cam.curDist;
++        let cz = _camTarget.z + dirZ * cam.curDist;
++        let cy = Math.max(_camTarget.y + dirY * cam.curDist, getTerrainMeshHeight(cx, cz) + 0.72);
++        if (cam.shakeTimer > 0) {
++          cam.shakeTimer = Math.max(0, cam.shakeTimer - dt);
++          const sAmp = cam.shakeMag * Math.min(1, cam.shakeTimer * 8);
++          cx += (Math.random() - 0.5) * sAmp;
++          cy += (Math.random() - 0.5) * sAmp;
++          cz += (Math.random() - 0.5) * sAmp;
++          if (cam.shakeTimer === 0) cam.shakeMag = 0;
++        }
++        state.camera.position.set(cx, cy, cz);
+         state.camera.lookAt(_camTarget);
+       }
+ 
+@@ -3313,6 +3483,11 @@
+           sp.visible = showNightGlow && state.player.inVehicle;
+           if (sp.visible) sp.material.opacity = nightFactor * 0.85;
+         }
++        for (let i = 0; i < state.vehicle.taillightGlows.length; i++) {
++          const tsp = state.vehicle.taillightGlows[i];
++          tsp.visible = showNightGlow;
++          if (tsp.visible) tsp.material.opacity = nightFactor * (state.player.inVehicle ? 0.78 : 0.42);
++        }
+ 
+         if (state.waterMesh) state.waterMesh.position.y = CONFIG.waterLevel + Math.sin(elapsed * 1.5) * 0.05;
+         if (state.lakeFoamMesh) {
+@@ -3366,24 +3541,35 @@
+ 
+         const actor = state.player.inVehicle ? state.vehicle.pos : state.player.pos;
+ 
++        if (state.ringComboTimer > 0) {
++          state.ringComboTimer = Math.max(0, state.ringComboTimer - dt);
++          if (state.ringComboTimer === 0) state.ringCombo = 0;
++        }
+         for (let i = 0; i < BOOST_RINGS.length; i++) {
+           const br = BOOST_RINGS[i];
+           if (br.cooldown > 0) br.cooldown -= dt;
+           if (br.mesh) {
+-            br.mesh.rotation.z += dt * 1.4;
++            br.mesh.rotation.z += dt * (state.ringCombo > 0 ? 2.4 : 1.4);
+             br.mesh.scale.setScalar(br.cooldown > 0 ? 0.85 : 1.0 + Math.sin(elapsed * 3.5 + i) * 0.05);
+           }
+           if (br.cooldown <= 0 && Math.hypot(actor.x - br.x, actor.z - br.z) < 4.5 && Math.abs(actor.y - (br.mesh ? br.mesh.position.y : 6)) < 4.5) {
+             br.cooldown = 5.0; state.boostRingsHit++;
++            state.ringCombo = state.ringComboTimer > 0 ? state.ringCombo + 1 : 1;
++            state.ringComboTimer = 12.0;
++            if (state.ringCombo > state.bestRingCombo) state.bestRingCombo = state.ringCombo;
++            const bonus = Math.min(3, state.ringCombo - 1);
+             if (state.player.inVehicle) {
+               state.vehicle.boost = 100;
+-              state.vehicle.speed = Math.max(state.vehicle.speed + 11.0, 34.0);
++              state.vehicle.speed = Math.max(state.vehicle.speed + 11.0 + bonus * 2.5, 34.0 + bonus * 3.5);
+             } else if (state.player.gliding) {
+-              state.player.vel.y = 5.5;
++              state.player.vel.y = 5.5 + bonus * 1.1;
+             }
+-            AudioEngine.playBoostRing();
++            AudioEngine.playBoostRing(state.ringCombo);
++            triggerCameraShake(0.20 + bonus * 0.05, 0.16);
+             spawnBurst(br.mesh.position, [0xfde047, 0x38bdf8, 0xffffff], 18, 1.0);
+-            showToast(`⚡ Boost Ring! Full Nitro & Speed Surge (#${state.boostRingsHit})`);
++            showToast(state.ringCombo > 1
++              ? `⚡ Ring Rush x${state.ringCombo}! Speed Surge (12s Chain)`
++              : `⚡ Boost Ring! Chain next ring within 12s for Ring Rush!`);
+           }
+         }
