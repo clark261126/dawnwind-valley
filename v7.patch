@@ -1,0 +1,504 @@
+diff --git a/game/index.html b/game/index.html
+--- a/game/index.html
++++ b/game/index.html
+@@ -35,8 +35,8 @@
+     }
+-    #top-bar { padding: 4px 8px; display: flex; flex-direction: column; gap: 3px; }
++    #top-bar { padding: 3px 7px; display: flex; flex-direction: row; align-items: center; gap: 6px; }
+     .bar-line {
+-      display: flex; align-items: center; gap: 6px;
+-      font-size: 10.5px; white-space: nowrap;
++      display: flex; align-items: center; gap: 5px;
++      font-size: 10px; white-space: nowrap;
+     }
+-    .zone-name { font-size: 11.5px; font-weight: 800; letter-spacing: 0.2px; color: #f8fafc; }
++    .zone-name { font-size: 11px; font-weight: 800; letter-spacing: 0.2px; color: #f8fafc; }
+     .mode-pill {
+@@ -58,7 +58,7 @@
+       border: 1px solid rgba(160, 205, 255, 0.2);
+       background: rgba(24, 38, 60, 0.84);
+       color: #dbeafe;
+-      font-size: 9px; font-weight: 700;
+-      padding: 2px 5.5px; border-radius: 6px; cursor: pointer;
++      font-size: 8.5px; font-weight: 700;
++      padding: 1.5px 4.5px; border-radius: 5px; cursor: pointer;
+       transition: border-color 0.14s, background 0.14s;
+     }
+@@ -261,11 +261,11 @@
+         </div>
+         <div class="icon-row">
+-          <button id="btn-time" class="mini-btn" title="Cycle Time of Day (T)">☀ T</button>
+-          <button id="btn-cam" class="mini-btn" title="Toggle Aerial Free Cam (C)">🎥 C</button>
+-          <button id="btn-car" class="mini-btn" title="Summon Off-Road Rover (R)">🚙 R</button>
+-          <button id="btn-audio" class="mini-btn active" title="Toggle Synth Audio (V)">🔊 V</button>
+-          <button id="btn-help" class="mini-btn" title="Controls Guide (H)">Keys H</button>
+-          <button id="btn-perf" class="mini-btn" title="Telemetry & Quality (P)">Perf P</button>
+-          <button id="btn-clean" class="mini-btn" title="Photo Mode / Hide HUD (U)">👁 U</button>
++          <button id="btn-time" class="mini-btn" title="Cycle Time of Day (T)">☀T</button>
++          <button id="btn-cam" class="mini-btn" title="Toggle Aerial Free Cam (C)">🎥C</button>
++          <button id="btn-car" class="mini-btn" title="Summon Off-Road Rover (R)">🚙R</button>
++          <button id="btn-audio" class="mini-btn active" title="Toggle Synth Audio (V)">🔊V</button>
++          <button id="btn-help" class="mini-btn" title="Controls Guide (H)">H</button>
++          <button id="btn-perf" class="mini-btn" title="Telemetry & Quality (P)">P</button>
++          <button id="btn-clean" class="mini-btn" title="Photo Mode / Hide HUD (U)">👁U</button>
+         </div>
+       </div>
+@@ -472,3 +472,4 @@
+         fireflies: null, birds: [],
+-        particles: [], obstacles: [],
++        particles: [], obstacles: [], boxObstacles: [],
++        wellPos: null, chimneys: [], fxAcc: 0, chimIdx: 0,
+         roadSamples: [], roadPolylines: [],
+@@ -497,18 +498,19 @@
+           pos: new THREE.Vector3(0, 4.5, 27.5), vel: new THREE.Vector3(),
+           yaw: Math.PI, onGround: false, wasOnGround: true,
+-          gliding: false, inVehicle: false, animCycle: 0, stepTimer: 0, glideTrailTimer: 0
++          gliding: false, inVehicle: false, animCycle: 0, stepTimer: 0, glideTrailTimer: 0, coyoteTimer: 0
+         },
+ 
+         vehicle: {
+           mesh: null, wheels: [], frontPivots: [], headlightGlows: [], blobShadow: null,
+           pos: new THREE.Vector3(11.5, 4.4, 21.5), velY: 0,
+           yaw: -2.4, speed: 0, steer: 0, boost: 100,
+           onGround: true, airTime: 0, dustTimer: 0
+         },
+ 
+         cam: {
+           mode: 'third', // 'third' | 'free'
+           yaw: 0.0, pitch: 0.19, dist: 9.2, minDist: 3.5, maxDist: 26.0,
+           freePos: new THREE.Vector3(0, 28, 46),
+-          locked: false, rightDrag: false, lastX: 0, lastY: 0
++          locked: false, rightDrag: false, lastX: 0, lastY: 0,
++          savedPitch: 0.19, savedYaw: 0.0, hasSavedView: false
+         },
+@@ -683,7 +685,9 @@
+ 
+-        // Village Plaza raised disc
+-        if (Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z) < 11.8) {
+-          y = Math.max(y, getTerrainMeshHeight(LANDMARKS.village.x, LANDMARKS.village.z) + 0.22);
+-        }
++        // Village Plaza raised disc with smoothstep curb ramp
++        const plazaD = Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z);
++        if (plazaD < 12.8) {
++          const plazaY = getTerrainMeshHeight(LANDMARKS.village.x, LANDMARKS.village.z) + 0.21;
++          y = Math.max(y, lerp(y, plazaY, 1.0 - smoothstep(11.6, 12.8, plazaD)));
++        }
+ 
+         // Mirror Lake wooden pier
+@@ -711,16 +715,44 @@
+ 
+       function addObstacle(x, z, r) { state.obstacles.push({ x, z, r }); }
++      function addBoxObstacle(x, z, hw, hd, rot) {
++        state.boxObstacles.push({ x, z, hw, hd, c: Math.cos(rot), s: Math.sin(rot) });
++      }
+       function resolveObstacles(pos, actorR) {
+         for (let i = 0; i < state.obstacles.length; i++) {
+           const ob = state.obstacles[i];
+           const dx = pos.x - ob.x, dz = pos.z - ob.z;
+           const minD = ob.r + actorR;
+           const d2 = dx * dx + dz * dz;
+           if (d2 < minD * minD && d2 > 0.0001) {
+             const d = Math.sqrt(d2);
+             const push = (minD - d) / d;
+             pos.x += dx * push;
+             pos.z += dz * push;
+           }
+         }
++        for (let i = 0; i < state.boxObstacles.length; i++) {
++          const b = state.boxObstacles[i];
++          const dx = pos.x - b.x, dz = pos.z - b.z;
++          const lx = dx * b.c - dz * b.s;
++          const lz = dx * b.s + dz * b.c;
++          const cx = clamp(lx, -b.hw, b.hw);
++          const cz = clamp(lz, -b.hd, b.hd);
++          const ox = lx - cx, oz = lz - cz;
++          const d2 = ox * ox + oz * oz;
++          if (d2 < actorR * actorR) {
++            let nlx = lx, nlz = lz;
++            if (d2 > 0.00001) {
++              const d = Math.sqrt(d2);
++              nlx = cx + (ox / d) * actorR;
++              nlz = cz + (oz / d) * actorR;
++            } else {
++              const penX = (b.hw + actorR) - Math.abs(lx);
++              const penZ = (b.hd + actorR) - Math.abs(lz);
++              if (penX < penZ) nlx = lx >= 0 ? (b.hw + actorR) : -(b.hw + actorR);
++              else nlz = lz >= 0 ? (b.hd + actorR) : -(b.hd + actorR);
++            }
++            pos.x = b.x + nlx * b.c + nlz * b.s;
++            pos.z = b.z - nlx * b.s + nlz * b.c;
++          }
++        }
+       }
+@@ -1038,5 +1070,5 @@
+         const dpr = window.devicePixelRatio || 1;
+         if (tier === 'eco') {
+-          r.setPixelRatio(state.isSoftwareGPU ? 0.66 : 0.85);
++          r.setPixelRatio(state.isSoftwareGPU ? 0.58 : 0.85);
+           r.shadowMap.enabled = false;
+           state.sunLight.castShadow = false;
+@@ -1096,5 +1128,9 @@
+         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+         renderer.toneMapping = THREE.NoToneMapping;
+         container.appendChild(renderer.domElement);
++        renderer.domElement.addEventListener('webglcontextlost', (e) => {
++          e.preventDefault();
++          showToast('⚠ WebGL context interrupted — attempting recovery');
++        }, false);
+ 
+         state.scene = scene; state.camera = camera; state.renderer = renderer;
+@@ -1551,18 +1587,18 @@
+         plazaTop.receiveShadow = true;
+         // South Entrance Stepping-Stone Path & Flanking Pebbles (batched, 0 extra draw calls)
+-        for (let i = 0; i < 9; i++) {
+-          const sz = vz + 13.0 + i * 1.32;
+-          const sx = vx + Math.sin(i * 1.15) * 0.42;
+-          const sy = getTerrainMeshHeight(sx, sz);
+-          const sr = 0.88 + (i % 3) * 0.14;
+-          const sm = new THREE.Matrix4().makeTranslation(sx, sy + 0.03, sz);
+-          addBatchedCyl(MAT.stone, sr, sr * 1.08, 0.12, 7, new THREE.Vector3(0, 0, 0), i * 0.7, sm);
++        for (let i = 0; i < 8; i++) {
++          const sz = vz + 12.8 + i * 1.65;
++          const sx = vx + Math.sin(i * 1.35) * 0.36;
++          const sy = getTerrainMeshHeight(sx, sz);
++          const sr = 0.50 + (i % 3) * 0.08;
++          const sm = new THREE.Matrix4().makeTranslation(sx, sy + 0.02, sz);
++          addBatchedCyl(MAT.stone, sr, sr * 1.06, 0.10, 7, new THREE.Vector3(0, 0, 0), i * 0.7, sm);
+           if (i % 2 === 0) {
+             const side = i % 4 === 0 ? -1 : 1;
+-            const px = sx + side * (1.45 + (i % 3) * 0.25);
++            const px = sx + side * (1.15 + (i % 3) * 0.22);
+             const pz = sz + 0.35;
+             const pm = new THREE.Matrix4().makeTranslation(px, getTerrainMeshHeight(px, pz) + 0.04, pz);
+-            addBatchedCyl(MAT.stone, 0.28, 0.38, 0.16, 6, new THREE.Vector3(0, 0, 0), i * 1.2, pm);
++            addBatchedCyl(MAT.stone, 0.24, 0.34, 0.14, 6, new THREE.Vector3(0, 0, 0), i * 1.2, pm);
+           }
+         }
+         state.scene.add(plazaTop);
+@@ -1642,4 +1678,17 @@
+         addBatchedCone(MAT.roofClay, 2.15, 1.35, 4, new THREE.Vector3(0, 3.45, 0), Math.PI / 4, wm);
+         contactShadowSpots.push({ x: vx, y: vy + 0.22, z: vz, sx: 4.5, sz: 4.5, rot: 0 });
+-        state._wellPos = new THREE.Vector3(vx, vy + 1.45, vz);
++        state.wellPos = new THREE.Vector3(vx, vy + 1.45, vz);
++        const wellGlow = new THREE.Mesh(
++          new THREE.PlaneGeometry(7.6, 7.6),
++          new THREE.MeshBasicMaterial({
++            map: glowWarmTex, color: 0x67e8f9, transparent: true, opacity: 0.0,
++            blending: THREE.AdditiveBlending, depthWrite: false,
++            polygonOffset: true, polygonOffsetFactor: -4
++          })
++        );
++        wellGlow.rotation.x = -Math.PI / 2;
++        wellGlow.position.set(vx, vy + 0.24, vz);
++        wellGlow.visible = false;
++        state.scene.add(wellGlow);
++        state.nightGroundLights.push(wellGlow);
+         addObstacle(vx, vz, 1.8);
+@@ -1703,7 +1752,6 @@
+           contactShadowSpots.push({ x: hx, y: hy + 0.16, z: hz, sx: hs.w * 1.48, sz: hs.d * 1.48, rot: hs.rot });
+-          addObstacle(hx, hz, Math.max(hs.w, hs.d) * 0.56);
+-          state._chimneys = state._chimneys || [];
++          addBoxObstacle(hx, hz, hs.w * 0.5 + 0.28, hs.d * 0.5 + 0.28, hs.rot);
+           const cs = Math.cos(hs.rot), sn = Math.sin(hs.rot);
+           const cx0 = hs.w * 0.25, cz0 = -hs.d * 0.2;
+-          state._chimneys.push(new THREE.Vector3(hx + cx0 * cs + cz0 * sn, hy + 0.72 + hs.h + 2.95, hz - cx0 * sn + cz0 * cs));
++          state.chimneys.push(new THREE.Vector3(hx + cx0 * cs + cz0 * sn, hy + 0.72 + hs.h + 2.95, hz - cx0 * sn + cz0 * cs));
+         });
+@@ -1992,8 +2040,8 @@
+           const nearVillage = !inSpawnFg && i < 520;
+           const x = inSpawnFg ? LANDMARKS.village.x + (rand() - 0.5) * 34 : (nearVillage ? (rand() - 0.5) * 84 : (rand() - 0.5) * (CONFIG.worldSize - 64));
+-          const z = inSpawnFg ? LANDMARKS.village.z + 12.6 + rand() * 16.5 : (nearVillage ? (rand() - 0.5) * 84 + 12 : (rand() - 0.5) * (CONFIG.worldSize - 64));
+-          if (inSpawnFg && Math.abs(x - LANDMARKS.village.x) < 1.85) continue;
++          const z = inSpawnFg ? LANDMARKS.village.z + 13.4 + rand() * 16.0 : (nearVillage ? (rand() - 0.5) * 84 + 12 : (rand() - 0.5) * (CONFIG.worldSize - 64));
++          if (inSpawnFg && Math.abs(x - LANDMARKS.village.x) < 1.45) continue;
+           const y = getTerrainMeshHeight(x, z);
+           if (y < CONFIG.waterLevel + 1.0 || y > 21.0) continue;
+-          if (Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z) < 12.8) continue;
++          if (Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z) < 13.4) continue;
+           if (Math.hypot(x - LANDMARKS.castle.x, z - LANDMARKS.castle.z) < 22) continue;
+@@ -2214,50 +2262,93 @@
+-      const partGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
+-      function spawnParticle(pos, vel, colorHex, scale, life, grav) {
+-        if (state.particles.length > 72) return;
+-        const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 }));
+-        m.position.copy(pos); m.scale.setScalar(scale || 1);
+-        state.scene.add(m);
+-        state.particles.push({ mesh: m, vel, life, maxLife: life, grav: grav !== undefined ? grav : 9.5, baseScale: scale || 1 });
+-      }
++      const MAX_PARTICLES = 96;
++      const partGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
++      const _partDummy = new THREE.Object3D();
++      const _partColor = new THREE.Color();
++      const _fxPos = new THREE.Vector3(), _fxVel = new THREE.Vector3();
++      let partInst = null;
++      const partPool = [];
++      for (let i = 0; i < MAX_PARTICLES; i++) {
++        partPool.push({ active: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1, grav: 9.5, baseScale: 1, color: 0xffffff });
++      }
++      function ensureParticlePool() {
++        if (partInst || !state.scene) return;
++        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.84, depthWrite: false });
++        partInst = new THREE.InstancedMesh(partGeo, mat, MAX_PARTICLES);
++        partInst.setColorAt(0, _partColor);
++        partInst.count = 0;
++        partInst.frustumCulled = false;
++        partInst.visible = false;
++        state.scene.add(partInst);
++      }
++      function spawnParticle(pos, vel, colorHex, scale, life, grav) {
++        ensureParticlePool();
++        for (let i = 0; i < MAX_PARTICLES; i++) {
++          const pt = partPool[i];
++          if (!pt.active) {
++            pt.active = true; pt.x = pos.x; pt.y = pos.y; pt.z = pos.z;
++            pt.vx = vel.x; pt.vy = vel.y; pt.vz = vel.z;
++            pt.life = life; pt.maxLife = life; pt.grav = grav !== undefined ? grav : 9.5;
++            pt.baseScale = scale || 1; pt.color = colorHex;
++            return;
++          }
++        }
++      }
+       function spawnBurst(origin, palette, count, spread) {
+         for (let i = 0; i < count; i++) {
+           const a = Math.random() * Math.PI * 2;
+           const sp = (0.4 + Math.random()) * (spread || 1) * 7.5;
+           spawnParticle(
+             origin.clone().add(new THREE.Vector3(0, 0.5, 0)),
+             new THREE.Vector3(Math.cos(a) * sp, 3.2 + Math.random() * 6.5, Math.sin(a) * sp),
+             palette[i % palette.length], 0.8 + Math.random() * 0.7, 0.65 + Math.random() * 0.45
+           );
+         }
+       }
+       function updateParticles(dt) {
+-        state._fxAcc = (state._fxAcc || 0) + dt;
+-        const fxStep = state.quality === 'eco' ? 0.44 : 0.28;
+-        if (state._fxAcc >= fxStep) {
+-          state._fxAcc = 0;
+-          if (Math.hypot(state.camera.position.x - LANDMARKS.village.x, state.camera.position.z - LANDMARKS.village.z) < 95) {
+-            if (state._chimneys && state._chimneys.length) {
+-              state._chimIdx = ((state._chimIdx || 0) + 1) % state._chimneys.length;
+-              const cp = state._chimneys[state._chimIdx];
+-              spawnParticle(new THREE.Vector3(cp.x + (Math.random() - 0.5) * 0.25, cp.y, cp.z + (Math.random() - 0.5) * 0.25), new THREE.Vector3(0.42 + Math.random() * 0.25, 0.95 + Math.random() * 0.35, 0.15), 0xe6e9ef, 1.15, 2.5, -0.45);
+-            }
+-            if (state._wellPos) {
+-              const wp = state._wellPos;
+-              spawnParticle(new THREE.Vector3(wp.x + (Math.random() - 0.5) * 0.9, wp.y, wp.z + (Math.random() - 0.5) * 0.9), new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.85 + Math.random() * 0.4, (Math.random() - 0.5) * 0.25), Math.random() < 0.5 ? 0x7dd3fc : 0xfde68a, 0.42, 1.65, -0.25);
+-            }
+-          }
+-        }
+-        for (let i = state.particles.length - 1; i >= 0; i--) {
+-          const pt = state.particles[i];
+-          pt.life -= dt;
+-          if (pt.life <= 0) {
+-            state.scene.remove(pt.mesh); pt.mesh.material.dispose(); state.particles.splice(i, 1);
+-            continue;
+-          }
+-          pt.vel.y -= pt.grav * dt;
+-          pt.mesh.position.addScaledVector(pt.vel, dt);
+-          const ratio = pt.life / pt.maxLife;
+-          pt.mesh.material.opacity = pt.grav < 0 ? ratio * 0.58 : ratio;
+-          pt.mesh.scale.setScalar(pt.grav < 0 ? pt.baseScale * (1.3 - ratio * 0.55) : (0.35 + ratio * 0.9));
+-        }
++        ensureParticlePool();
++        state.fxAcc += dt;
++        const fxStep = state.quality === 'eco' ? 0.48 : 0.28;
++        if (state.fxAcc >= fxStep) {
++          state.fxAcc = 0;
++          if (Math.hypot(state.camera.position.x - LANDMARKS.village.x, state.camera.position.z - LANDMARKS.village.z) < 95) {
++            if (state.chimneys.length) {
++              state.chimIdx = (state.chimIdx + 1) % state.chimneys.length;
++              const cp = state.chimneys[state.chimIdx];
++              _fxPos.set(cp.x + (Math.random() - 0.5) * 0.25, cp.y, cp.z + (Math.random() - 0.5) * 0.25);
++              _fxVel.set(0.42 + Math.random() * 0.25, 0.95 + Math.random() * 0.35, 0.15);
++              spawnParticle(_fxPos, _fxVel, 0xe6e9ef, 1.15, 2.5, -0.45);
++            }
++            if (state.wellPos) {
++              const wp = state.wellPos;
++              _fxPos.set(wp.x + (Math.random() - 0.5) * 0.9, wp.y, wp.z + (Math.random() - 0.5) * 0.9);
++              _fxVel.set((Math.random() - 0.5) * 0.25, 0.85 + Math.random() * 0.4, (Math.random() - 0.5) * 0.25);
++              spawnParticle(_fxPos, _fxVel, Math.random() < 0.5 ? 0x7dd3fc : 0xfde68a, 0.42, 1.65, -0.25);
++            }
++          }
++        }
++        let activeCount = 0;
++        for (let i = 0; i < MAX_PARTICLES; i++) {
++          const pt = partPool[i];
++          if (!pt.active) continue;
++          pt.life -= dt;
++          if (pt.life <= 0) { pt.active = false; continue; }
++          pt.vy -= pt.grav * dt;
++          pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.z += pt.vz * dt;
++          const ratio = pt.life / pt.maxLife;
++          const sc = pt.grav < 0 ? pt.baseScale * (1.25 - ratio * 0.5) * Math.min(1, ratio * 2.5) : (0.35 + ratio * 0.9) * pt.baseScale;
++          _partDummy.position.set(pt.x, pt.y, pt.z);
++          _partDummy.scale.setScalar(sc);
++          _partDummy.updateMatrix();
++          partInst.setMatrixAt(activeCount, _partDummy.matrix);
++          _partColor.setHex(pt.color);
++          partInst.setColorAt(activeCount, _partColor);
++          activeCount++;
++        }
++        if (partInst) {
++          partInst.count = activeCount;
++          partInst.visible = activeCount > 0;
++          if (activeCount > 0) {
++            partInst.instanceMatrix.needsUpdate = true;
++            if (partInst.instanceColor) partInst.instanceColor.needsUpdate = true;
++          }
++        }
+       }
+@@ -2658,18 +2749,23 @@
+       function toggleCameraMode() {
+         if (state.cam.mode === 'third') {
+           state.cam.mode = 'free';
+-          state.cam._savedPitch = state.cam.pitch;
+-          const fx = state.camera.position.x + Math.sin(state.cam.yaw) * 22;
+-          const fz = state.camera.position.z + Math.cos(state.cam.yaw) * 22;
+-          const fy = Math.max(state.camera.position.y + 28, getTerrainMeshHeight(fx, fz) + 24);
+-          state.cam.freePos.set(fx, fy, fz);
+-          state.cam.pitch = 0.42;
++          state.cam.savedPitch = state.cam.pitch;
++          state.cam.savedYaw = state.cam.yaw;
++          state.cam.hasSavedView = true;
++          const fx = state.camera.position.x + Math.sin(state.cam.yaw) * 32;
++          const fz = state.camera.position.z + Math.cos(state.cam.yaw) * 32;
++          const fy = Math.max(state.camera.position.y + 34, getTerrainMeshHeight(fx, fz) + 30);
++          state.cam.freePos.set(fx, fy, fz);
++          state.cam.pitch = 0.31;
+           elMode.textContent = 'Aerial'; elMode.className = 'mode-pill aerial';
+           showToast('🎥 Aerial Free Cam · WASD Fly · Q/E Altitude · C Return');
+         } else {
+           state.cam.mode = 'third';
+-          if (state.cam._savedPitch !== undefined) state.cam.pitch = state.cam._savedPitch;
++          if (state.cam.hasSavedView) {
++            state.cam.pitch = state.cam.savedPitch;
++            state.cam.yaw = state.cam.savedYaw;
++          }
+           elMode.textContent = state.player.inVehicle ? 'Driving' : (state.player.gliding ? 'Gliding' : 'On Foot');
+           elMode.className = state.player.inVehicle ? 'mode-pill driving' : (state.player.gliding ? 'mode-pill gliding' : 'mode-pill');
+         }
+       }
+@@ -2704,6 +2800,6 @@
+             if (p.gliderMesh) p.gliderMesh.visible = false;
+             elMode.textContent = 'On Foot'; elMode.className = 'mode-pill';
+             return true;
+-          } else if (p.pos.y - surf.y > 1.45) {
++          } else if (p.vel.y < 1.2 && p.pos.y - surf.y > 2.2) {
+             p.gliding = true;
+             p.vel.y = Math.max(p.vel.y, -1.8);
+@@ -2739,5 +2835,5 @@
+           if (e.repeat) return;
+ 
+-          if (e.code === 'KeyE') triggerInteract();
+-          else if (e.code === 'Space') { if (state.dialogOpen) closeDialog(); else tryToggleGlider(); }
++          if (e.code === 'KeyE') { if (state.cam.mode === 'third' || state.dialogOpen) triggerInteract(); }
++          else if (e.code === 'Space') { if (state.dialogOpen) closeDialog(); else if (state.cam.mode === 'third' && !state.player.inVehicle) tryToggleGlider(); }
+           else if (e.code === 'KeyF') toggleVehicle();
+@@ -2766,5 +2862,14 @@
+ 
+         window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+         window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; state.cam.rightDrag = false; });
++        document.addEventListener('visibilitychange', () => {
++          if (document.hidden) {
++            for (const k in keys) keys[k] = false;
++            state.cam.rightDrag = false;
++            if (AudioEngine.ctx && AudioEngine.ctx.state === 'running') AudioEngine.ctx.suspend().catch(() => {});
++          } else if (AudioEngine.enabled && AudioEngine.ctx && AudioEngine.ctx.state === 'suspended') {
++            AudioEngine.ctx.resume().catch(() => {});
++          }
++        });
+ 
+         dom.addEventListener('mousedown', (e) => {
+@@ -3045,32 +3150,32 @@
+             }
+-            if ((keys['Space'] || state.input.touchJump) && !state.dialogOpen && (p.onGround || inWater)) {
+-              p.vel.y = inWater ? 6.4 : CONFIG.jumpSpeed;
+-              p.onGround = false; AudioEngine.playJump(false);
+-            }
++            if ((keys['Space'] || state.input.touchJump) && !state.dialogOpen && (p.onGround || p.coyoteTimer > 0 || inWater)) {
++              p.vel.y = inWater ? 6.4 : CONFIG.jumpSpeed;
++              p.onGround = false; p.coyoteTimer = 0; AudioEngine.playJump(false);
++            }
+             p.vel.y -= (inWater ? CONFIG.gravity * 0.38 : CONFIG.gravity) * dt;
+           }
+ 
+           p.pos.x = clamp(p.pos.x + p.vel.x * dt, -halfLim, halfLim);
+           p.pos.z = clamp(p.pos.z + p.vel.z * dt, -halfLim, halfLim);
+           p.pos.y += p.vel.y * dt;
+ 
+           if (!state.castleBarrierBroken && p.pos.distanceTo(state.castleBarrierPos) < 3.6) {
+             const push = p.pos.clone().sub(state.castleBarrierPos).setY(0).normalize();
+             p.pos.x = state.castleBarrierPos.x + push.x * 3.65;
+             p.pos.z = state.castleBarrierPos.z + push.z * 3.65;
+           }
+           resolveObstacles(p.pos, 0.55);
+ 
+           const surf = sampleSupportSurface(p.pos.x, p.pos.z);
+           p.wasOnGround = p.onGround;
+           if (p.pos.y <= surf.y) {
+             if (!p.wasOnGround && p.vel.y < -6.0) spawnBurst(p.pos, [0xd1bfa0, 0x9cb88a], 6, 0.42);
+-            p.pos.y = surf.y; p.vel.y = 0; p.onGround = true;
++            p.pos.y = surf.y; p.vel.y = 0; p.onGround = true; p.coyoteTimer = 0.12;
+             if (p.gliding) {
+               p.gliding = false;
+               if (p.gliderMesh) p.gliderMesh.visible = false;
+               elMode.textContent = 'On Foot'; elMode.className = 'mode-pill';
+             }
+           } else {
+-            p.onGround = false;
++            p.onGround = false; p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+           }
+@@ -3151,5 +3256,7 @@
+       const colCloudDay  = new THREE.Color(0xf8fbff);
+       const colCloudSet  = new THREE.Color(0xffc99e);
+       const colCloudNgt  = new THREE.Color(0x22304d);
++      const colHemiGndDay = new THREE.Color(0x455a3e);
++      const colHemiGndNgt = new THREE.Color(0x2d4259);
+ 
+       function updateEnvironment(dt, elapsed) {
+@@ -3185,5 +3292,6 @@
+         state.sunLight.color.copy(colMoon).lerp(colSunDay, dayFactor).lerp(colSunSet, sunsetFactor * 0.75);
+         state.sunLight.intensity = 0.36 + dayFactor * 0.60;
+-        state.hemiLight.intensity = 0.34 + dayFactor * 0.22;
++        state.hemiLight.groundColor.copy(colHemiGndNgt).lerp(colHemiGndDay, dayFactor);
++        state.hemiLight.intensity = 0.40 + dayFactor * 0.18;
+ 
+         const showNightGlow = nightFactor > 0.12;
+@@ -3308,3 +3416,4 @@
+       function updateHUDAndPrompts(dt, elapsed) {
+-        const actor = state.cam.mode === 'free' ? state.camera.position : (state.player.inVehicle ? state.vehicle.pos : state.player.pos);
++        const playerPos = state.player.inVehicle ? state.vehicle.pos : state.player.pos;
++        const actor = state.cam.mode === 'free' ? state.camera.position : playerPos;
+         let promptMsg = '', highlight = false;
+@@ -3340,5 +3449,5 @@
+             if (nr) { tx = nr.x; tz = nr.z; }
+           }
+-          distTxt = `${Math.round(Math.hypot(actor.x - tx, actor.z - tz))}m`;
++          distTxt = `${Math.round(Math.hypot(playerPos.x - tx, playerPos.z - tz))}m`;
+         }
+         if (state.domCache.minimapDist !== distTxt) { state.domCache.minimapDist = distTxt; elMinimapDist.textContent = distTxt; }
+@@ -3371,5 +3480,5 @@
+           }
+ 
+-          const zName = getNearestZone(actor.x, actor.z);
++          const zName = getNearestZone(playerPos.x, playerPos.z);
+           if (state.domCache.zone !== zName) { state.domCache.zone = zName; elZone.textContent = zName; }
+           const discoveredCount = Object.values(LANDMARKS).filter((l) => l.discovered).length;
+@@ -3425,10 +3534,14 @@
+           function animate(now) {
+             requestAnimationFrame(animate);
+-            const dt = Math.min(0.05, (now - lastTime) / 1000);
++            const dt = Math.min(0.09, Math.max(0.001, (now - lastTime) / 1000));
+             lastTime = now;
+             const elapsed = (now - startTime) / 1000;
+ 
+-            updateVehicle(dt);
+-            updatePlayerAndCamera(dt);
++            const subSteps = dt > 0.045 ? 2 : 1;
++            const subDt = dt / subSteps;
++            for (let s = 0; s < subSteps; s++) {
++              updateVehicle(subDt);
++              updatePlayerAndCamera(subDt);
++            }
+             updateEnvironment(dt, elapsed);
+             updateWorldAnimations(dt, elapsed);
