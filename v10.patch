@@ -1,0 +1,830 @@
+diff --git a/game/index.html b/game/index.html
+--- a/game/index.html
++++ b/game/index.html
+@@ -181,7 +181,22 @@
+     #interact-prompt.highlight {
+       background: rgba(24, 34, 52, 0.94); border-color: #fbbf24; color: #fef08a; font-weight: 700;
+     }
+     #interact-prompt.subtle { color: #cbd5e1; opacity: 0.88; }
++    #combo-pill {
++      display: none; align-items: center; gap: 7px; padding: 3px 12px; border-radius: 999px;
++      background: linear-gradient(135deg, rgba(245, 158, 11, 0.24), rgba(14, 24, 42, 0.9));
++      border: 1px solid rgba(251, 191, 36, 0.65); color: #fef08a;
++      font-size: 10.5px; font-weight: 800; letter-spacing: 0.3px; font-variant-numeric: tabular-nums;
++      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
++    }
++    #combo-pill.show { display: inline-flex; }
++    #trial-hud {
++      display: none; align-items: center; gap: 8px; padding: 3px 12px; border-radius: 999px;
++      background: rgba(10, 18, 34, 0.88); border: 1px solid rgba(56, 189, 248, 0.62);
++      color: #e0f2fe; font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums;
++      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
++    }
++    #trial-hud.show { display: flex; }
+ 
+     /* Dialog & Victory Scorecard */
+     #dialog-overlay {
+@@ -274,18 +289,19 @@
+           <button id="btn-time" class="mini-btn" title="Cycle Time of Day (T)">☀T</button>
+           <button id="btn-cam" class="mini-btn" title="Toggle Aerial Free Cam (C)">🎥C</button>
+           <button id="btn-car" class="mini-btn" title="Summon Off-Road Rover (R)">🚙R</button>
++          <button id="btn-trial" class="mini-btn" title="Dawnwind Grand Prix Time Trial (G)">🏁G</button>
+           <button id="btn-audio" class="mini-btn active" title="Toggle Synth Audio (V)">🔊V</button>
+           <button id="btn-help" class="mini-btn" title="Controls Guide (H)">H</button>
+           <button id="btn-perf" class="mini-btn" title="Telemetry & Quality (P)">P</button>
+           <button id="btn-clean" class="mini-btn" title="Photo Mode / Hide HUD (U)">👁U</button>
+         </div>
+       </div>
+ 
+       <div id="drawer-help" class="panel drawer">
+         <div class="drawer-title"><span>Controls</span><span>H to hide</span></div>
+-        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move / Drive · <kbd>Shift</kbd> Sprint / Nitro</div>
+-        <div><kbd>Space</kbd> Jump / Wind-Glider (Mid-Air) / Drift</div>
+-        <div><kbd>F</kbd> Enter/Exit Rover · <kbd>E</kbd> Interact · <kbd>R</kbd> Summon</div>
++        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move / Drive / Glider Dive-Lift · <kbd>Shift</kbd> Sprint / Nitro</div>
++        <div><kbd>Space</kbd> Jump / Glider (Mid-Air) / Hold+Steer Drift Turbo</div>
++        <div><kbd>F</kbd> Rover · <kbd>E</kbd> Interact · <kbd>R</kbd> Summon · <kbd>G</kbd> Grand Prix</div>
+         <div><kbd>Click</kbd> Lock Mouse (<kbd>Esc</kbd> Free) · <kbd>Right-Drag</kbd> Orbit</div>
+         <div><kbd>T</kbd> Time · <kbd>C</kbd> Aerial · <kbd>M</kbd> Map · <kbd>U</kbd> Photo Mode</div>
+       </div>
+@@ -307,5 +323,6 @@
+     <div id="top-center">
+       <div id="compass-wrap"><canvas id="compass-canvas" width="200" height="22"></canvas></div>
++      <div id="trial-hud">🏁 GATE 1/8 · 00.00s · GOLD &lt; 28s</div>
+       <div id="title-splash">
+         <span class="splash-name">DAWNWIND VALLEY</span>
+         <span style="color:#cbd5e1;">5 Landmarks · Wind-Glider · Rover · 12 Shards</span>
+@@ -331,6 +348,7 @@
+     <div id="crosshair"></div>
+ 
+     <div id="bottom-stack">
++      <div id="combo-pill">⚡ x1 · 0 PTS</div>
+       <div id="vehicle-hud" class="panel">
+         <div>
+           <div id="speed-val" class="speed-val">0</div>
+@@ -435,6 +453,29 @@
+         { x: -45.0, z: -41.5, yaw: Math.atan2(-16, -20), cooldown: 0, mesh: null }
+       ];
+ 
++      // Valley Thermal Updrafts (ride with Wind-Glider!)
++      const THERMALS = [
++        { x: -14, z: -12, r: 6.5, h: 38, baseY: 0 },
++        { x: 24,  z: 10,  r: 6.5, h: 38, baseY: 0 },
++        { x: 66,  z: -54, r: 6.5, h: 42, baseY: 0 },
++        { x: -56, z: -50, r: 6.5, h: 40, baseY: 0 }
++      ];
++
++      // 8-Gate Dawnwind Grand Prix Time Trial Circuit
++      const TRIAL_GATES = [
++        { x: -22, z: 28,  yaw: Math.atan2(-46, 36) },
++        { x: -68, z: 64,  yaw: Math.atan2(42, -66) },
++        { x: -26, z: -2,  yaw: Math.atan2(-32, -50) },
++        { x: -58, z: -52, yaw: Math.atan2(68, -36) },
++        { x: 10,  z: -88, yaw: Math.atan2(60, 28) },
++        { x: 70,  z: -60, yaw: Math.atan2(-34, 36) },
++        { x: 36,  z: -24, yaw: Math.atan2(-36, 50) },
++        { x: 0,   z: 26,  yaw: 0 }
++      ];
++
++      // Pentatonic ascending notes for Star Shard collection
++      const SHARD_NOTES = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0, 2349.32];
++
+       // Mistwood Ancient Runestones
+       const RUNESTONES = [
+         { id: 0, x: -72, z: 58, lit: false, gem: null, ring: null },
+@@ -491,12 +532,15 @@
+ 
+         shardsCollected: 0, stuntJumps: 0, boostRingsHit: 0,
+         ringCombo: 0, ringComboTimer: 0, bestRingCombo: 0, victoryTimers: [],
++        hitstop: 0, thermalInst: null, thermalFxAcc: 0,
++        combo: { pts: 0, mult: 1, timer: 0, lastTag: '', totalScore: 0, bestChain: 0 },
++        trial: { active: false, gateIdx: 0, elapsed: 0, activeMesh: null, nextMesh: null, bestTime: null },
+         startTimestamp: performance.now(),
+         expeditionFinished: false, cleanHud: false,
+ 
+         domCache: {
+           promptMsg: '', promptHighlight: false, minimapDist: '',
+-          zone: '', clock: '', speed: -1, boost: -1
++          zone: '', clock: '', speed: -1, boost: -1, comboTxt: '', comboShow: false, trialTxt: ''
+         },
+ 
+         towerBeam: null, towerActivated: false, forestActivated: false,
+@@ -511,14 +555,16 @@
+           mesh: null, limbs: null, scarf: null, gliderMesh: null, blobShadow: null,
+           pos: new THREE.Vector3(0, 4.5, 27.5), vel: new THREE.Vector3(),
+           yaw: Math.PI, onGround: false, wasOnGround: true,
+-          gliding: false, inVehicle: false, animCycle: 0, stepTimer: 0, glideTrailTimer: 0, coyoteTimer: 0
++          gliding: false, inVehicle: false, animCycle: 0, stepTimer: 0, glideTrailTimer: 0,
++          coyoteTimer: 0, jumpBuffer: 0, glideSpeed: 15, glidePitch: 0, thermalCd: 0
+         },
+ 
+         vehicle: {
+           mesh: null, wheels: [], frontPivots: [], headlightGlows: [], taillightGlows: [], blobShadow: null,
+           pos: new THREE.Vector3(11.5, 4.4, 21.5), velY: 0,
+           yaw: -2.4, speed: 0, steer: 0, boost: 100,
+-          onGround: true, airTime: 0, dustTimer: 0
++          onGround: true, airTime: 0, dustTimer: 0,
++          driftCharge: 0, slipYaw: 0, miniTurbo: 0, suspY: 0, suspVel: 0, driftDir: 0
+         },
+ 
+         cam: {
+@@ -858,6 +904,23 @@
+         playQuestFanfare() {
+           [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => setTimeout(() => this.playTone(f, 0.3, 'triangle', 0.095), idx * 90));
+         },
++        playTurbo(tier) {
++          const base = tier >= 2 ? 360 : 260;
++          this.playTone(base, 0.24, 'sawtooth', 0.085, base * 2.1);
++          setTimeout(() => this.playTone(base * 1.5, 0.26, 'triangle', 0.09, base * 2.6), 55);
++        },
++        playShardNote(count) {
++          const f = SHARD_NOTES[Math.min(SHARD_NOTES.length - 1, Math.max(0, (count || 1) - 1))];
++          this.playTone(f, 0.22, 'sine', 0.09, f * 1.03);
++          setTimeout(() => this.playTone(f * 1.5, 0.24, 'triangle', 0.065), 60);
++        },
++        playThermalWhoosh() {
++          this.playTone(190, 0.34, 'sine', 0.055, 510);
++        },
++        playGateTick(gateNum) {
++          const f = 480 + gateNum * 55;
++          this.playTone(f, 0.16, 'triangle', 0.085, f * 1.18);
++        },
+         updateEngine(active, speedAbs, nitro) {
+           if (!this.ctx || !this.engineGain) return;
+           const now = this.ctx.currentTime;
+@@ -2469,8 +2532,29 @@
+           const mesh = new THREE.Mesh(shardGeo, shardMat);
+           mesh.position.set(sp.x, baseY, sp.z);
+           state.scene.add(mesh);
+-          state.starShards.push({ x: sp.x, y: baseY, z: sp.z, mesh, collected: false, phase: i * 0.9 });
++          state.starShards.push({ x: sp.x, y: baseY, z: sp.z, origX: sp.x, origY: baseY, origZ: sp.z, mesh, collected: false, phase: i * 0.9 });
+         });
++
++        // 4 Valley Thermal Updrafts (single InstancedMesh = 1 Draw Call)
++        THERMALS.forEach((th) => { th.baseY = getTerrainMeshHeight(th.x, th.z); });
++        const thGeo = new THREE.TorusGeometry(4.6, 0.14, 5, 16);
++        thGeo.rotateX(Math.PI / 2);
++        const thMat = new THREE.MeshBasicMaterial({
++          color: 0xcffafe, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending
++        });
++        const thInst = new THREE.InstancedMesh(thGeo, thMat, THERMALS.length * 3);
++        thInst.frustumCulled = false;
++        state.scene.add(thInst);
++        state.thermalInst = thInst;
++
++        // 2 Reusable Grand Prix Time-Trial Gates (0 Draw Calls when idle!)
++        const gateGeo = new THREE.TorusGeometry(5.2, 0.34, 6, 20);
++        const activeGate = new THREE.Mesh(gateGeo, new THREE.MeshBasicMaterial({ color: 0xfde047 }));
++        const nextGate = new THREE.Mesh(gateGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, depthWrite: false }));
++        activeGate.visible = false; nextGate.visible = false;
++        state.scene.add(activeGate, nextGate);
++        state.trial.activeMesh = activeGate;
++        state.trial.nextMesh = nextGate;
+ 
+         const g = new THREE.Group();
+         const beam = new THREE.Mesh(
+@@ -2718,6 +2802,8 @@
+       const elQuestProg = document.getElementById('quest-progress');
+       const elQuestTitle = document.getElementById('quest-title');
+       const elQuestDesc = document.getElementById('quest-desc');
++      const elComboPill = document.getElementById('combo-pill');
++      const elTrialHud = document.getElementById('trial-hud');
+ 
+       const compassCanvas = document.getElementById('compass-canvas');
+       const compassCtx = compassCanvas.getContext('2d');
+@@ -2919,6 +3005,88 @@
+         syncQuestBeacon();
+       }
+ 
++      function awardTrick(tag, basePts) {
++        const c = state.combo;
++        c.mult = c.timer > 0 ? Math.min(5, c.mult + 1) : 1;
++        const gained = Math.round(basePts * c.mult);
++        c.pts += gained;
++        c.totalScore += gained;
++        c.timer = 5.5;
++        c.lastTag = tag;
++        if (c.mult > c.bestChain) c.bestChain = c.mult;
++      }
++
++      function syncTrialGates() {
++        const tr = state.trial;
++        if (!tr.activeMesh || !tr.nextMesh) return;
++        if (!tr.active) {
++          tr.activeMesh.visible = false;
++          tr.nextMesh.visible = false;
++          if (elTrialHud) elTrialHud.classList.remove('show');
++          return;
++        }
++        const gCur = TRIAL_GATES[tr.gateIdx];
++        tr.activeMesh.position.set(gCur.x, getTerrainMeshHeight(gCur.x, gCur.z) + 5.0, gCur.z);
++        tr.activeMesh.rotation.set(0, gCur.yaw, 0);
++        tr.activeMesh.visible = true;
++        if (tr.gateIdx + 1 < TRIAL_GATES.length) {
++          const gNxt = TRIAL_GATES[tr.gateIdx + 1];
++          tr.nextMesh.position.set(gNxt.x, getTerrainMeshHeight(gNxt.x, gNxt.z) + 5.0, gNxt.z);
++          tr.nextMesh.rotation.set(0, gNxt.yaw, 0);
++          tr.nextMesh.visible = true;
++        } else {
++          tr.nextMesh.visible = false;
++        }
++        if (elTrialHud) elTrialHud.classList.add('show');
++      }
++
++      function toggleGrandPrixTrial() {
++        if (state.dialogOpen) return;
++        const tr = state.trial;
++        if (tr.active) {
++          tr.active = false;
++          syncTrialGates();
++          const btn = document.getElementById('btn-trial');
++          if (btn) btn.classList.remove('active');
++          showToast('🏁 Grand Prix Trial Cancelled');
++          return;
++        }
++        tr.active = true;
++        tr.gateIdx = 0;
++        tr.elapsed = 0;
++        syncTrialGates();
++        const btn = document.getElementById('btn-trial');
++        if (btn) btn.classList.add('active');
++        AudioEngine.playGateTick(1);
++        showToast('🏁 Dawnwind Grand Prix! Hit all 8 Gates (Gold < 28s)');
++      }
++
++      function finishGrandPrixTrial() {
++        const tr = state.trial;
++        tr.active = false;
++        syncTrialGates();
++        const btn = document.getElementById('btn-trial');
++        if (btn) btn.classList.remove('active');
++        const tSec = tr.elapsed;
++        const medal = tSec < 28 ? '🥇 GOLD' : (tSec < 38 ? '🥈 SILVER' : (tSec < 52 ? '🥉 BRONZE' : '🏁 FINISH'));
++        let bestStr = '';
++        try {
++          const prev = parseFloat(localStorage.getItem('dawnwind_trial_v10') || '0');
++          const isBest = !prev || tSec < prev;
++          const best = isBest ? tSec : prev;
++          tr.bestTime = best;
++          localStorage.setItem('dawnwind_trial_v10', best.toFixed(2));
++          bestStr = isBest ? ' · NEW BEST!' : ` · Best ${best.toFixed(2)}s`;
++        } catch (e) { /* Offline storage unavailable */ }
++        state.hitstop = Math.max(state.hitstop, 0.04);
++        triggerCameraShake(0.28, 0.22);
++        awardTrick('GRAND PRIX', tSec < 28 ? 1200 : 800);
++        AudioEngine.playQuestFanfare();
++        const actor = state.player.inVehicle ? state.vehicle.pos : state.player.pos;
++        spawnBurst(actor, [0xfde047, 0x38bdf8, 0x4ade80, 0xf87171], 28, 1.3);
++        showToast(`${medal} ${tSec.toFixed(2)}s${bestStr}`);
++      }
++
+       function advanceQuest(toastMsg) {
+         state.questIndex++;
+         AudioEngine.playQuestFanfare();
+@@ -2953,6 +3121,8 @@
+             <div>Star Shards: <strong>${state.shardsCollected} / 12</strong></div>
+             <div>Landmarks: <strong>${discovered} / 5</strong></div>
+             <div>Stunts &amp; Rings: <strong>${state.stuntJumps + state.boostRingsHit} (x${Math.max(1, state.bestRingCombo)})</strong></div>
++            <div>Style Score: <strong>${state.combo.totalScore.toLocaleString()}</strong></div>
++            <div>Best Chain: <strong>x${Math.max(1, state.combo.bestChain)}</strong></div>
+           </div>
+           ${bestNote}
+         `;
+@@ -2971,31 +3141,42 @@
+         state.expeditionFinished = false;
+         state.shardsCollected = 0; state.stuntJumps = 0; state.boostRingsHit = 0;
+         state.ringCombo = 0; state.ringComboTimer = 0; state.bestRingCombo = 0;
++        state.hitstop = 0;
++        state.combo.pts = 0; state.combo.mult = 1; state.combo.timer = 0; state.combo.lastTag = ''; state.combo.totalScore = 0; state.combo.bestChain = 0;
++        state.trial.active = false; state.trial.gateIdx = 0; state.trial.elapsed = 0; syncTrialGates();
++        const tBtn = document.getElementById('btn-trial'); if (tBtn) tBtn.classList.remove('active');
++        if (elComboPill) elComboPill.classList.remove('show');
++        state.domCache.comboShow = false; state.domCache.comboTxt = ''; state.domCache.trialTxt = '';
+         state.towerActivated = false; state.forestActivated = false; state.castleBarrierBroken = false;
+         state.startTimestamp = performance.now();
+         if (state.towerBeam) state.towerBeam.material.opacity = 0.22;
+         if (state.castleBarrier) state.castleBarrier.visible = true;
+         RUNESTONES.forEach((rs) => {
+           rs.lit = false;
+           if (rs.gem) { rs.gem.material.color.setHex(0x334155); rs.gem.material.emissiveIntensity = 0.12; }
+           if (rs.ring) rs.ring.material.opacity = 0.25;
+         });
+-        state.starShards.forEach((sh) => { sh.collected = false; sh.mesh.visible = true; });
++        state.starShards.forEach((sh) => {
++          sh.collected = false; sh.x = sh.origX; sh.y = sh.origY; sh.z = sh.origZ;
++          sh.mesh.position.set(sh.origX, sh.origY, sh.origZ); sh.mesh.visible = true;
++        });
+         BOOST_RINGS.forEach((br) => { br.cooldown = 0; });
+         for (const k in LANDMARKS) LANDMARKS[k].discovered = (k === 'village');
+         for (let i = 0; i < MAX_PARTICLES; i++) partPool[i].active = false;
+         if (partInst) { partInst.count = 0; partInst.visible = false; }
+ 
+         const p = state.player, v = state.vehicle;
+-        p.inVehicle = false; p.gliding = false; p.vel.set(0, 0, 0); p.yaw = Math.PI; p.coyoteTimer = 0;
+-        p.pos.set(0, getTerrainMeshHeight(0, 27.5), 27.5);
+-        if (p.mesh) { p.mesh.visible = true; p.mesh.position.copy(p.pos); p.mesh.rotation.y = p.yaw; }
+-        if (p.gliderMesh) p.gliderMesh.visible = false;
++        p.inVehicle = false; p.gliding = false; p.vel.set(0, 0, 0); p.yaw = Math.PI;
++        p.coyoteTimer = 0; p.jumpBuffer = 0; p.glideSpeed = 15; p.glidePitch = 0; p.thermalCd = 0;
++        p.pos.set(0, getTerrainMeshHeight(0, 27.5), 27.5);
++        if (p.mesh) { p.mesh.visible = true; p.mesh.position.copy(p.pos); p.mesh.rotation.y = p.yaw; p.mesh.scale.set(1, 1, 1); }
++        if (p.gliderMesh) { p.gliderMesh.visible = false; p.gliderMesh.rotation.set(0, 0, 0); }
+         if (p.blobShadow) p.blobShadow.visible = true;
+ 
+         v.pos.set(11.5, getTerrainMeshHeight(11.5, 21.5), 21.5);
+         v.velY = 0; v.speed = 0; v.steer = 0; v.yaw = -2.4; v.boost = 100; v.airTime = 0; v.onGround = true;
++        v.driftCharge = 0; v.slipYaw = 0; v.miniTurbo = 0; v.suspY = 0; v.suspVel = 0; v.driftDir = 0;
+         if (v.mesh) { v.mesh.position.copy(v.pos); v.mesh.rotation.set(0, v.yaw, 0); }
+ 
+         state.cam.mode = 'third'; state.cam.yaw = 0.0; state.cam.pitch = 0.19;
+         state.cam.dist = 9.2; state.cam.curDist = 9.2; state.cam.shakeTimer = 0; state.cam.shakeMag = 0;
+@@ -3102,7 +3283,9 @@
+         state.castleBarrierBroken = true;
+         if (state.castleBarrier) state.castleBarrier.visible = false;
+         AudioEngine.playShatter();
++        state.hitstop = Math.max(state.hitstop, 0.042);
+         triggerCameraShake(0.42, 0.28);
++        awardTrick('GATE BREACH', 500);
+         spawnBurst(state.castleBarrierPos, [0xf87171, 0xfca5a5, 0xfde047], 28, 1.5);
+         showToast('💥 Obsidian Gate Barrier Shattered!');
+       }
+@@ -3242,9 +3425,15 @@
+           if (e.repeat) return;
+ 
+           if (e.code === 'KeyE') { if (state.cam.mode === 'third' || state.dialogOpen) triggerInteract(); }
+-          else if (e.code === 'Space') { if (state.dialogOpen) closeDialog(); else if (state.cam.mode === 'third' && !state.player.inVehicle) tryToggleGlider(); }
++          else if (e.code === 'Space') {
++            if (state.dialogOpen) closeDialog();
++            else if (state.cam.mode === 'third' && !state.player.inVehicle) {
++              if (!tryToggleGlider()) state.player.jumpBuffer = 0.14;
++            }
++          }
+           else if (e.code === 'KeyF') toggleVehicle();
+           else if (e.code === 'KeyR') summonVehicle();
++          else if (e.code === 'KeyG') toggleGrandPrixTrial();
+           else if (e.code === 'KeyC') toggleCameraMode();
+           else if (e.code === 'KeyT') cycleTimePreset();
+           else if (e.code === 'KeyU') toggleCleanHud();
+@@ -3319,6 +3508,7 @@
+         document.getElementById('btn-time').addEventListener('click', cycleTimePreset);
+         document.getElementById('btn-cam').addEventListener('click', toggleCameraMode);
+         document.getElementById('btn-car').addEventListener('click', summonVehicle);
++        document.getElementById('btn-trial').addEventListener('click', toggleGrandPrixTrial);
+         document.getElementById('btn-audio').addEventListener('click', () => {
+           AudioEngine.enabled = !AudioEngine.enabled;
+           document.getElementById('btn-audio').classList.toggle('active', AudioEngine.enabled);
+@@ -3386,13 +3576,41 @@
+         const drift = driving && !!(keys['Space']);
+         const boostOn = driving && !!(keys['ShiftLeft'] || keys['ShiftRight']) && v.boost > 2 && throttle > 0.1;
+ 
+-        if (boostOn) v.boost = Math.max(0, v.boost - dt * 28);
+-        else v.boost = Math.min(100, v.boost + dt * 11);
+-
+-        const maxSpd = boostOn ? CONFIG.roverBoostSpeed : CONFIG.roverMaxSpeed;
+-        if (Math.abs(throttle) > 0.05) v.speed += throttle * (boostOn ? 36 : 22) * dt;
+-        else v.speed *= Math.max(0, 1 - dt * (drift ? 3.5 : 2.2));
+-        v.speed = clamp(v.speed, -14, maxSpd);
++        const nitroRegen = state.shardsCollected >= 4 ? 14.85 : 11.0;
++        if (boostOn) v.boost = Math.max(0, v.boost - dt * 28);
++        else v.boost = Math.min(100, v.boost + dt * nitroRegen);
++
++        // Arcade Drift Charge & 2-Tier Mini-Turbo
++        if (v.miniTurbo > 0) v.miniTurbo = Math.max(0, v.miniTurbo - dt);
++        const isDrifting = driving && v.onGround && Math.abs(v.speed) > 10 && drift;
++        if (isDrifting) {
++          if (Math.abs(steerIn) > 0.08) v.driftDir = Math.sign(steerIn);
++          if (v.driftDir !== 0) {
++            v.driftCharge = Math.min(2.0, v.driftCharge + dt * (Math.abs(steerIn) > 0.08 ? 1.0 : 0.45));
++          }
++          v.slipYaw = lerp(v.slipYaw, v.driftDir * 0.34, Math.min(1, dt * 8));
++        } else {
++          if (v.driftCharge >= 0.65 && driving && v.onGround) {
++            const tier2 = v.driftCharge >= 1.35;
++            const surge = tier2 ? 13.5 : 8.5;
++            v.speed = Math.min(CONFIG.roverBoostSpeed + (tier2 ? 4 : 1), v.speed + surge);
++            v.boost = Math.min(100, v.boost + (tier2 ? 35 : 20));
++            v.miniTurbo = tier2 ? 1.05 : 0.68;
++            AudioEngine.playTurbo(tier2 ? 2 : 1);
++            triggerCameraShake(tier2 ? 0.18 : 0.12, tier2 ? 0.15 : 0.11);
++            if (tier2) state.hitstop = Math.max(state.hitstop, 0.032);
++            awardTrick(tier2 ? 'BLUE TURBO' : 'DRIFT TURBO', tier2 ? 300 : 150);
++            spawnBurst(v.pos, tier2 ? [0x38bdf8, 0xe0f2fe, 0xfde047] : [0xf97316, 0xfde047], 12, 0.7);
++            showToast(tier2 ? '🔥 Blue Mini-Turbo! +35% Nitro' : '⚡ Drift Turbo! +20% Nitro');
++          }
++          v.driftCharge = 0; v.driftDir = 0;
++          v.slipYaw = lerp(v.slipYaw, 0, Math.min(1, dt * 9));
++        }
++
++        const maxSpd = (boostOn || v.miniTurbo > 0) ? (CONFIG.roverBoostSpeed + (v.miniTurbo > 0.5 ? 3.5 : 0)) : CONFIG.roverMaxSpeed;
++        if (Math.abs(throttle) > 0.05) v.speed += throttle * (boostOn ? 36 : 22) * dt;
++        else v.speed *= Math.max(0, 1 - dt * (drift ? 2.4 : 2.2));
++        v.speed = clamp(v.speed, -14, maxSpd);
+ 
+         v.steer = lerp(v.steer, steerIn * 0.58, Math.min(1, dt * 10));
+         if (Math.abs(v.speed) > 0.35 && v.onGround) {
+@@ -3430,11 +3648,13 @@
+         if (boostOn) triggerCameraShake(0.045, 0.06);
+ 
+         if (v.pos.y <= surf.y) {
++          if (!v.onGround) v.suspVel += clamp(v.velY * 0.06, -3.6, 0);
+           if (!v.onGround && v.airTime > 0.48) {
+             state.stuntJumps++;
+             triggerCameraShake(0.24, 0.18);
++            awardTrick('STUNT AIR', Math.round(180 + v.airTime * 160));
+             showToast(`🚀 Stunt Jump! ${v.airTime.toFixed(1)}s Air Time (#${state.stuntJumps})`);
+             AudioEngine.playChime();
+             spawnBurst(v.pos, [0xd1bfa0, 0xf59e0b], 10, 0.65);
+           }
+           v.pos.y = surf.y;
+@@ -3451,28 +3671,32 @@
+ 
+         if (v.pos.y < CONFIG.waterLevel - 0.15) v.speed *= Math.max(0, 1 - dt * 3.2);
+ 
+-        v.mesh.position.copy(v.pos);
+-        const targetPitch = v.onGround ? -Math.atan2(surfAhead.y - surf.y, 1.9) : clamp(-v.velY * 0.025, -0.35, 0.35);
+-        const targetRoll = v.onGround ? Math.atan2(surfRight.y - surf.y, 1.1) : 0;
+-        v.mesh.rotation.order = 'YXZ';
+-        v.mesh.rotation.y = v.yaw;
++        // 2nd-order spring-damper suspension & drift slip attitude
++        v.suspVel += (-115.0 * v.suspY - 13.0 * v.suspVel) * dt;
++        v.suspY = clamp(v.suspY + v.suspVel * dt, -0.32, 0.22);
++        v.mesh.position.set(v.pos.x, v.pos.y + v.suspY, v.pos.z);
++        const targetPitch = (v.onGround ? -Math.atan2(surfAhead.y - surf.y, 1.9) : clamp(-v.velY * 0.025, -0.35, 0.35)) - (v.miniTurbo > 0 ? 0.05 : 0) + v.suspY * 0.18;
++        const targetRoll = (v.onGround ? Math.atan2(surfRight.y - surf.y, 1.1) : 0) + v.slipYaw * 0.35;
++        v.mesh.rotation.order = 'YXZ';
++        v.mesh.rotation.y = v.yaw + v.slipYaw;
+         v.mesh.rotation.x = lerp(v.mesh.rotation.x, targetPitch, Math.min(1, dt * 10));
+         v.mesh.rotation.z = lerp(v.mesh.rotation.z, targetRoll, Math.min(1, dt * 10));
+ 
+         v.frontPivots.forEach((p) => { p.rotation.y = v.steer; });
+         v.wheels.forEach((w) => { w.rotation.x += v.speed * dt * 2.1; });
+         if (v.blobShadow) v.blobShadow.position.set(v.pos.x, surf.y + 0.08, v.pos.z);
+ 
+         v.dustTimer -= dt;
+         if (driving && v.onGround && Math.abs(v.speed) > 9 && v.dustTimer <= 0) {
+-          v.dustTimer = boostOn ? 0.05 : 0.11;
+-          spawnParticle(
+-            new THREE.Vector3(v.pos.x - fx * 2.1 + (Math.random() - 0.5) * 1.2, v.pos.y + 0.35, v.pos.z - fz * 2.1 + (Math.random() - 0.5) * 1.2),
+-            new THREE.Vector3(-fx * 2.5, 1.2, -fz * 2.5),
+-            boostOn ? 0x38bdf8 : (drift ? 0xe2e8f0 : 0xc2b280),
+-            boostOn ? 0.95 : 0.65, 0.42
+-          );
++          const sparkTier = v.driftCharge >= 1.35 ? 2 : (v.driftCharge >= 0.65 ? 1 : 0);
++          v.dustTimer = (boostOn || v.miniTurbo > 0 || sparkTier > 0) ? 0.045 : 0.11;
++          const pCol = sparkTier === 2 ? 0x38bdf8 : (sparkTier === 1 ? 0xf97316 : (state.shardsCollected >= 12 ? 0xfde047 : (boostOn || v.miniTurbo > 0 ? 0x38bdf8 : (drift ? 0xe2e8f0 : 0xc2b280))));
++          spawnParticle(
++            new THREE.Vector3(v.pos.x - fx * 2.1 + (Math.random() - 0.5) * 1.2, v.pos.y + 0.35, v.pos.z - fz * 2.1 + (Math.random() - 0.5) * 1.2),
++            new THREE.Vector3(-fx * 2.5 + (Math.random() - 0.5) * 1.6, sparkTier > 0 ? 2.4 : 1.2, -fz * 2.5 + (Math.random() - 0.5) * 1.6),
++            pCol, (boostOn || v.miniTurbo > 0 || sparkTier > 0) ? 0.9 : 0.65, 0.42
++          );
+         }
+ 
+         AudioEngine.updateEngine(state.player.inVehicle, Math.abs(v.speed), boostOn);
+         if (state.player.inVehicle) {
+@@ -3529,46 +3753,80 @@
+             elMode.textContent = 'On Foot'; elMode.className = 'mode-pill';
+           }
+ 
+-          if (p.gliding) {
+-            const glideSpd = sprint ? 18.5 : 14.5;
+-            let gx = Math.sin(p.yaw), gz = Math.cos(p.yaw);
+-            if (len > 0.01) {
+-              mx /= len; mz /= len;
+-              const diff = wrapAngle(Math.atan2(mx, mz) - p.yaw);
+-              p.yaw += diff * Math.min(1, dt * 4.8);
+-              gx = Math.sin(p.yaw); gz = Math.cos(p.yaw);
+-              if (p.gliderMesh) p.gliderMesh.rotation.z = lerp(p.gliderMesh.rotation.z, clamp(-diff * 0.45, -0.35, 0.35), dt * 6);
+-            } else if (p.gliderMesh) {
+-              p.gliderMesh.rotation.z = lerp(p.gliderMesh.rotation.z, 0, dt * 5);
+-            }
+-            p.vel.x = lerp(p.vel.x, gx * glideSpd, Math.min(1, dt * 5));
+-            p.vel.z = lerp(p.vel.z, gz * glideSpd, Math.min(1, dt * 5));
+-            p.vel.y = Math.max(-3.1, p.vel.y - CONFIG.gravity * 0.14 * dt);
+-
+-            p.glideTrailTimer -= dt;
+-            if (p.glideTrailTimer <= 0) {
+-              p.glideTrailTimer = 0.08;
+-              spawnParticle(
+-                new THREE.Vector3(p.pos.x + (Math.random() - 0.5) * 2.2, p.pos.y + 2.25, p.pos.z + (Math.random() - 0.5) * 0.5),
+-                new THREE.Vector3(-gx * 1.5, 0.2, -gz * 1.5), 0xe0f2fe, 0.42, 0.55
+-              );
+-            }
+-          } else {
+-            const spd = (sprint ? CONFIG.sprintSpeed : CONFIG.walkSpeed) * (inWater ? 0.56 : 1.0);
+-            if (len > 0.01) {
+-              mx /= len; mz /= len;
+-              p.vel.x = mx * spd; p.vel.z = mz * spd;
+-              p.yaw += wrapAngle(Math.atan2(mx, mz) - p.yaw) * Math.min(1, dt * 13);
+-            } else {
+-              p.vel.x *= Math.max(0, 1 - dt * 11);
+-              p.vel.z *= Math.max(0, 1 - dt * 11);
+-            }
+-            if ((keys['Space'] || state.input.touchJump) && !state.dialogOpen && (p.onGround || p.coyoteTimer > 0 || inWater)) {
+-              p.vel.y = inWater ? 6.4 : CONFIG.jumpSpeed;
+-              p.onGround = false; p.coyoteTimer = 0; AudioEngine.playJump(false);
+-            }
+-            p.vel.y -= (inWater ? CONFIG.gravity * 0.38 : CONFIG.gravity) * dt;
+-          }
++          if (p.jumpBuffer > 0) p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
++          if (p.thermalCd > 0) p.thermalCd = Math.max(0, p.thermalCd - dt);
++          if (p.gliding) {
++            const gMult = state.shardsCollected >= 8 ? 1.2 : 1.0;
++            const diving = fwdInput > 0.15;
++            const pulling = fwdInput < -0.15;
++            const targetPitch = diving ? -0.32 : (pulling ? 0.28 : 0.0);
++            p.glidePitch = lerp(p.glidePitch, targetPitch, Math.min(1, dt * 6));
++            if (Math.abs(sideInput) > 0.05) {
++              p.yaw -= sideInput * 2.25 * dt;
++            } else if (diving) {
++              p.yaw += wrapAngle(Math.atan2(fx, fz) - p.yaw) * Math.min(1, dt * 3.2);
++            }
++            const gx = Math.sin(p.yaw), gz = Math.cos(p.yaw);
++            if (p.gliderMesh) {
++              p.gliderMesh.rotation.z = lerp(p.gliderMesh.rotation.z, clamp(-sideInput * 0.38, -0.38, 0.38), Math.min(1, dt * 7));
++              p.gliderMesh.rotation.x = p.glidePitch;
++            }
++            const baseCruise = (sprint ? 18.5 : 15.0) * gMult;
++            if (diving) {
++              p.glideSpeed = lerp(p.glideSpeed, 28.0 * gMult, Math.min(1, dt * 2.8));
++              p.vel.y = lerp(p.vel.y, -4.6, Math.min(1, dt * 4.0));
++            } else if (pulling && p.glideSpeed > 17.5) {
++              p.glideSpeed = Math.max(13.5, p.glideSpeed - dt * 11.5);
++              p.vel.y = lerp(p.vel.y, 2.9 * gMult, Math.min(1, dt * 5.2));
++            } else {
++              p.glideSpeed = lerp(p.glideSpeed, baseCruise, Math.min(1, dt * 2.2));
++              p.vel.y = Math.max(-2.85 / gMult, p.vel.y - CONFIG.gravity * 0.13 * dt);
++            }
++            for (let i = 0; i < THERMALS.length; i++) {
++              const th = THERMALS[i];
++              if (Math.hypot(p.pos.x - th.x, p.pos.z - th.z) < th.r && p.pos.y < th.baseY + th.h) {
++                p.vel.y = lerp(p.vel.y, 7.6 * gMult, Math.min(1, dt * 4.8));
++                p.glideSpeed = Math.max(p.glideSpeed, 18.5 * gMult);
++                if (p.thermalCd <= 0) {
++                  p.thermalCd = 3.2;
++                  AudioEngine.playThermalWhoosh();
++                  awardTrick('THERMAL SWOOP', 180);
++                  showToast('🌪 Thermal Updraft! Riding Rising Air!');
++                }
++                break;
++              }
++            }
++            p.vel.x = lerp(p.vel.x, gx * p.glideSpeed, Math.min(1, dt * 5.5));
++            p.vel.z = lerp(p.vel.z, gz * p.glideSpeed, Math.min(1, dt * 5.5));
++            p.glideTrailTimer -= dt;
++            if (p.glideTrailTimer <= 0) {
++              p.glideTrailTimer = p.glideSpeed > 21 ? 0.045 : 0.08;
++              const tCol = state.shardsCollected >= 12 ? 0xfde047 : (p.glideSpeed > 21 ? 0xffffff : 0xe0f2fe);
++              spawnParticle(
++                new THREE.Vector3(p.pos.x + (Math.random() - 0.5) * 2.2, p.pos.y + 2.25, p.pos.z + (Math.random() - 0.5) * 0.5),
++                new THREE.Vector3(-gx * 1.5, 0.2, -gz * 1.5), tCol, p.glideSpeed > 21 ? 0.52 : 0.42, 0.55
++              );
++            }
++          } else {
++            const spd = (sprint ? CONFIG.sprintSpeed : CONFIG.walkSpeed) * (inWater ? 0.56 : 1.0);
++            if (len > 0.01) {
++              mx /= len; mz /= len;
++              const accel = Math.min(1, dt * 14);
++              p.vel.x = lerp(p.vel.x, mx * spd, accel);
++              p.vel.z = lerp(p.vel.z, mz * spd, accel);
++              p.yaw += wrapAngle(Math.atan2(mx, mz) - p.yaw) * Math.min(1, dt * 13);
++            } else {
++              p.vel.x *= Math.max(0, 1 - dt * 11);
++              p.vel.z *= Math.max(0, 1 - dt * 11);
++            }
++            if ((p.jumpBuffer > 0 || keys['Space'] || state.input.touchJump) && !state.dialogOpen && (p.onGround || p.coyoteTimer > 0 || inWater)) {
++              p.vel.y = inWater ? 6.4 : CONFIG.jumpSpeed;
++              p.onGround = false; p.coyoteTimer = 0; p.jumpBuffer = 0;
++              if (p.mesh) p.mesh.scale.set(0.88, 1.16, 0.88);
++              AudioEngine.playJump(false);
++            }
++            p.vel.y -= (inWater ? CONFIG.gravity * 0.38 : CONFIG.gravity) * dt;
++          }
+ 
+           p.pos.x = clamp(p.pos.x + p.vel.x * dt, -halfLim, halfLim);
+           p.pos.z = clamp(p.pos.z + p.vel.z * dt, -halfLim, halfLim);
+@@ -3586,14 +3844,15 @@
+           if (p.pos.y <= surf.y) {
+             if (!p.wasOnGround && p.vel.y < -6.0) {
+               spawnBurst(p.pos, [0xd1bfa0, 0x9cb88a], 6, 0.42);
++              if (p.mesh) p.mesh.scale.set(1.18, 0.82, 1.18);
+               if (p.vel.y < -10.5) triggerCameraShake(0.14, 0.12);
+             }
+             p.pos.y = surf.y; p.vel.y = 0; p.onGround = true; p.coyoteTimer = 0.12;
+             if (p.gliding) {
+-              p.gliding = false;
+-              if (p.gliderMesh) p.gliderMesh.visible = false;
++              p.gliding = false; p.glideSpeed = 15; p.glidePitch = 0;
++              if (p.gliderMesh) { p.gliderMesh.visible = false; p.gliderMesh.rotation.set(0, 0, 0); }
+               elMode.textContent = 'On Foot'; elMode.className = 'mode-pill';
+             }
+           } else {
+             p.onGround = false; p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+           }
+@@ -3612,6 +3871,8 @@
+ 
+           p.mesh.position.copy(p.pos);
+           p.mesh.rotation.y = p.yaw;
++          const scRate = Math.min(1, dt * 12);
++          p.mesh.scale.set(lerp(p.mesh.scale.x, 1, scRate), lerp(p.mesh.scale.y, 1, scRate), lerp(p.mesh.scale.z, 1, scRate));
+           if (p.blobShadow) p.blobShadow.position.set(p.pos.x, surf.y + 0.08, p.pos.z);
+ 
+           const hSpd = Math.hypot(p.vel.x, p.vel.z);
+@@ -3636,8 +3897,9 @@
+           p.pos.copy(state.vehicle.pos);
+         }
+ 
++        const turboBoostFov = p.inVehicle && state.vehicle.miniTurbo > 0;
+         const movingFast = p.inVehicle ? Math.abs(state.vehicle.speed) > 22 : (p.gliding || (sprint && Math.hypot(p.vel.x, p.vel.z) > 12));
+-        const targetFov = movingFast ? 65 : 58;
++        const targetFov = turboBoostFov ? 68 : (movingFast ? 65 : 58);
+         if (Math.abs(state.camera.fov - targetFov) > 0.1) {
+           state.camera.fov = lerp(state.camera.fov, targetFov, Math.min(1, dt * 6));
+           state.camera.updateProjectionMatrix();
+@@ -3826,6 +4088,60 @@
+         }
+ 
+         const actor = state.player.inVehicle ? state.vehicle.pos : state.player.pos;
++
++        // Animate Valley Thermal Updraft Rings (1 InstancedMesh) + spiral wind wisps
++        if (state.thermalInst) {
++          let ti = 0;
++          for (let i = 0; i < THERMALS.length; i++) {
++            const th = THERMALS[i];
++            for (let r = 0; r < 3; r++) {
++              const ph = ((elapsed * 0.42 + r / 3 + i * 0.17) % 1.0);
++              const sc = 0.65 + Math.sin(ph * Math.PI) * 0.55;
++              _partDummy.position.set(th.x, th.baseY + 2.0 + ph * (th.h - 4.0), th.z);
++              _partDummy.rotation.set(0, elapsed * 0.9 + r, 0);
++              _partDummy.scale.set(sc, 1, sc);
++              _partDummy.updateMatrix();
++              state.thermalInst.setMatrixAt(ti++, _partDummy.matrix);
++            }
++          }
++          _partDummy.rotation.set(0, 0, 0);
++          state.thermalInst.instanceMatrix.needsUpdate = true;
++          state.thermalFxAcc += dt;
++          if (state.thermalFxAcc >= (state.quality === 'eco' ? 0.45 : 0.24)) {
++            state.thermalFxAcc = 0;
++            for (let i = 0; i < THERMALS.length; i++) {
++              const th = THERMALS[i];
++              if (Math.hypot(state.camera.position.x - th.x, state.camera.position.z - th.z) < 95) {
++                const a = elapsed * 2.6 + i * 1.7;
++                _fxPos.set(th.x + Math.cos(a) * 3.8, th.baseY + 2 + Math.random() * 14, th.z + Math.sin(a) * 3.8);
++                _fxVel.set(-Math.sin(a) * 2.2, 6.2, Math.cos(a) * 2.2);
++                spawnParticle(_fxPos, _fxVel, 0xe0f2fe, 0.45, 1.35, -1.2);
++                break;
++              }
++            }
++          }
++        }
++
++        // Dawnwind Grand Prix 8-Gate Time Trial Update
++        if (state.trial.active) {
++          state.trial.elapsed += dt;
++          const gCur = TRIAL_GATES[state.trial.gateIdx];
++          if (state.trial.activeMesh) state.trial.activeMesh.rotation.z += dt * 1.6;
++          if (state.trial.nextMesh && state.trial.nextMesh.visible) state.trial.nextMesh.rotation.z -= dt * 0.9;
++          if (Math.hypot(actor.x - gCur.x, actor.z - gCur.z) < 7.2) {
++            state.trial.gateIdx++;
++            if (state.trial.gateIdx >= TRIAL_GATES.length) {
++              finishGrandPrixTrial();
++            } else {
++              AudioEngine.playGateTick(state.trial.gateIdx);
++              awardTrick('CHECKPOINT', 120);
++              if (state.player.inVehicle) state.vehicle.boost = Math.min(100, state.vehicle.boost + 30);
++              spawnBurst(state.trial.activeMesh.position, [0xfde047, 0x38bdf8, 0xffffff], 14, 0.9);
++              syncTrialGates();
++              showToast(`🏁 Gate ${state.trial.gateIdx}/${TRIAL_GATES.length} · ${state.trial.elapsed.toFixed(2)}s`);
++            }
++          }
++        }
+ 
+         if (state.ringComboTimer > 0) {
+           state.ringComboTimer = Math.max(0, state.ringComboTimer - dt);
+@@ -3852,27 +4168,42 @@
+             AudioEngine.playBoostRing(state.ringCombo);
+             triggerCameraShake(0.20 + bonus * 0.05, 0.16);
++            awardTrick('RING RUSH', 220 + bonus * 80);
+             spawnBurst(br.mesh.position, [0xfde047, 0x38bdf8, 0xffffff], 18, 1.0);
+             showToast(state.ringCombo > 1
+               ? `⚡ Ring Rush x${state.ringCombo}! Speed Surge (12s Chain)`
+               : `⚡ Boost Ring! Chain next ring within 12s for Ring Rush!`);
+           }
+         }
+ 
+         for (let i = 0; i < state.starShards.length; i++) {
+           const sh = state.starShards[i];
+           if (sh.collected) continue;
+           sh.mesh.rotation.y += dt * 2.4;
+-          sh.mesh.position.y = sh.y + Math.sin(elapsed * 3.0 + sh.phase) * 0.28;
+-          if (Math.hypot(actor.x - sh.x, actor.z - sh.z) < 2.9 && Math.abs((actor.y + 1.1) - sh.y) < 3.0) {
+-            sh.collected = true; sh.mesh.visible = false;
+-            state.shardsCollected++;
+-            elShards.textContent = `✦ ${state.shardsCollected}/12`;
+-            AudioEngine.playChime();
+-            spawnBurst(sh.mesh.position, [0x7dd3fc, 0xfde047, 0xffffff], 14, 0.8);
+-            showToast(`✦ Star Shard Collected (${state.shardsCollected}/12)`);
+-          }
++          const dist2D = Math.hypot(actor.x - sh.x, actor.z - sh.z);
++          const distY = Math.abs((actor.y + 1.1) - sh.y);
++          if (dist2D < 5.6 && distY < 4.5) {
++            const pull = Math.min(1, dt * 8.5);
++            sh.x = lerp(sh.x, actor.x, pull);
++            sh.y = lerp(sh.y, actor.y + 1.2, pull);
++            sh.z = lerp(sh.z, actor.z, pull);
++            sh.mesh.position.set(sh.x, sh.y, sh.z);
++          } else {
++            sh.mesh.position.y = sh.y + Math.sin(elapsed * 3.0 + sh.phase) * 0.28;
++          }
++          if (dist2D < 2.4 && distY < 2.8) {
++            sh.collected = true; sh.mesh.visible = false;
++            state.shardsCollected++;
++            elShards.textContent = state.shardsCollected >= 12 ? '✦ 12/12 ★' : `✦ ${state.shardsCollected}/12`;
++            AudioEngine.playShardNote(state.shardsCollected);
++            awardTrick('STAR SHARD', 250);
++            spawnBurst(sh.mesh.position, [0x7dd3fc, 0xfde047, 0xffffff], 14, 0.8);
++            if (state.shardsCollected === 4) showToast('✦ 4/12 Shards! Passive Unlocked: Rover Nitro Regen +35%');
++            else if (state.shardsCollected === 8) showToast('✦ 8/12 Shards! Passive Unlocked: Glider Lift & Speed +20%');
++            else if (state.shardsCollected === 12) showToast('★ ALL 12 SHARDS! Golden Stardust Trail Unlocked!');
++            else showToast(`✦ Star Shard Collected (${state.shardsCollected}/12)`);
++          }
+         }
+ 
+         for (const k in LANDMARKS) {
+           const lm = LANDMARKS[k];
+@@ -3905,30 +4236,48 @@
+           }
+           if (!promptMsg) {
+             promptMsg = state.player.inVehicle
+-              ? 'Driving · WASD Steer · Shift Nitro · Space Drift · F Exit'
+-              : (state.player.gliding
+-                ? 'Gliding · WASD Steer · Shift Fast Glide · Space Fold'
+-                : (state.cam.locked ? 'Mouse Locked · Esc Free · R Rover · U Photo Mode' : 'Click to lock mouse · Right-drag to orbit · H Keys · U Photo'));
++              ? 'Driving · Shift Nitro · Hold Space+Steer Drift Turbo · G Trial · F Exit'
++              : (state.player.gliding
++                ? 'Gliding · W Dive / S Pull-Up · A/D Turn · Ride Thermals · Space Fold'
++                : (state.cam.locked ? 'Mouse Locked · Esc Free · R Rover · G Grand Prix · U Photo' : 'Click to lock mouse · Right-drag to orbit · G Trial · H Keys'));
+           }
+         }
+ 
+         let distTxt = 'Done';
+         if (state.questIndex < state.quests.length) {
+           const q = state.quests[state.questIndex];
+           let tx = q.target.x, tz = q.target.z;
+           if (q.id === 'forest_runes') {
+             const nr = RUNESTONES.find((r) => !r.lit);
+             if (nr) { tx = nr.x; tz = nr.z; }
+           }
+           distTxt = `${Math.round(Math.hypot(playerPos.x - tx, playerPos.z - tz))}m`;
+         }
+         if (state.domCache.minimapDist !== distTxt) { state.domCache.minimapDist = distTxt; elMinimapDist.textContent = distTxt; }
+         if (state.domCache.promptMsg !== promptMsg) { state.domCache.promptMsg = promptMsg; elPrompt.textContent = promptMsg; }
+         if (state.domCache.promptHighlight !== highlight) {
+           state.domCache.promptHighlight = highlight;
+           elPrompt.classList.toggle('highlight', highlight);
+           elPrompt.classList.toggle('subtle', !highlight);
+         }
++
++        if (state.combo.timer > 0) {
++          state.combo.timer = Math.max(0, state.combo.timer - dt);
++          if (state.combo.timer === 0) { state.combo.pts = 0; state.combo.mult = 1; }
++        }
++        const comboActive = state.combo.timer > 0 && state.combo.pts > 0;
++        if (state.domCache.comboShow !== comboActive) {
++          state.domCache.comboShow = comboActive;
++          elComboPill.classList.toggle('show', comboActive);
++        }
++        if (comboActive) {
++          const cTxt = `⚡ ${state.combo.lastTag} · x${state.combo.mult} · ${state.combo.pts} PTS`;
++          if (state.domCache.comboTxt !== cTxt) { state.domCache.comboTxt = cTxt; elComboPill.textContent = cTxt; }
++        }
++        if (state.trial.active) {
++          const tTxt = `🏁 GATE ${state.trial.gateIdx + 1}/${TRIAL_GATES.length} · ${state.trial.elapsed.toFixed(2)}s · GOLD < 28s`;
++          if (state.domCache.trialTxt !== tTxt) { state.domCache.trialTxt = tTxt; elTrialHud.textContent = tTxt; }
++        }
+ 
+         compassAcc += dt;
+         if (compassAcc >= (state.quality === 'eco' ? 0.09 : 0.05)) {
+@@ -4009,12 +4358,16 @@
+             lastTime = now;
+             const elapsed = (now - startTime) / 1000;
+ 
+-            const subSteps = dt > 0.045 ? 2 : 1;
+-            const subDt = dt / subSteps;
+-            for (let s = 0; s < subSteps; s++) {
+-              updateVehicle(subDt);
+-              updatePlayerAndCamera(subDt);
+-            }
++            if (state.hitstop > 0) {
++              state.hitstop = Math.max(0, state.hitstop - dt);
++            } else {
++              const subSteps = dt > 0.045 ? 2 : 1;
++              const subDt = dt / subSteps;
++              for (let s = 0; s < subSteps; s++) {
++                updateVehicle(subDt);
++                updatePlayerAndCamera(subDt);
++              }
++            }
+             updateEnvironment(dt, elapsed);
+             updateWorldAnimations(dt, elapsed);
+             updateParticles(dt);
