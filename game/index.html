@@ -1303,7 +1303,7 @@
         document.getElementById('perf-gpu').textContent = state.gpuName + (isSW ? ' (Eco)' : '');
 
         // Hero Stylized Sky Dome (radius < Eco far plane + depthTest:false eliminates horizon clip holes forever!)
-        const skyGeo = new THREE.SphereGeometry(265, 16, 10);
+        const skyGeo = new THREE.SphereGeometry(265, 12, 8);
         const skyMat = new THREE.ShaderMaterial({
           side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false,
           uniforms: {
@@ -1343,36 +1343,36 @@
               vec3 col = h >= 0.0
                 ? mix(uHorizonColor, uTopColor, upT * (1.7 - 0.7 * upT))
                 : mix(uHorizonColor, uBottomColor, clamp(-h * 3.0, 0.0, 1.0));
-              vec3 sunD = normalize(uSunDir);
-              float sunDot = max(dot(dir, sunD), 0.0);
-              float s2 = sunDot * sunDot;
-              float s8 = (s2 * s2) * (s2 * s2);
-              col += uSunColor * s8 * (0.42 * uDayFactor);
-              col += vec3(1.0, 0.96, 0.85) * smoothstep(0.996, 0.999, sunDot) * uDayFactor;
+              if (uDayFactor > 0.04) {
+                float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+                float s2 = sunDot * sunDot;
+                float s8 = (s2 * s2) * (s2 * s2);
+                col += uSunColor * s8 * (0.42 * uDayFactor);
+                col += vec3(1.0, 0.96, 0.85) * smoothstep(0.996, 0.999, sunDot) * uDayFactor;
 
-              // Daytime 2-layer painted cumulus horizon bank
-              if (uDayFactor > 0.05 && h > 0.015 && h < 0.34) {
-                float az = atan(dir.z, dir.x);
-                float w1 = sin(az * 5.0 + 0.6) * 0.5 + sin(az * 11.0 - 1.3) * 0.32 + sin(az * 19.0 + 2.1) * 0.18;
-                float cTop1 = 0.085 + w1 * 0.058;
-                float cloud1 = smoothstep(0.015, 0.055, h) * (1.0 - smoothstep(cTop1 - 0.032, cTop1 + 0.018, h));
-                float w2 = sin(az * 7.0 - 2.2) * 0.55 + sin(az * 15.0 + 0.9) * 0.45;
-                float cTop2 = 0.145 + w2 * 0.042;
-                float cloud2 = smoothstep(0.06, 0.10, h) * (1.0 - smoothstep(cTop2 - 0.025, cTop2 + 0.022, h)) * 0.52;
-                float cMask = clamp(cloud1 * 0.68 + cloud2, 0.0, 0.78) * uDayFactor;
-                vec3 cLit = mix(vec3(0.94, 0.97, 1.0), vec3(1.0, 0.94, 0.82), sunDot * 0.65);
-                col = mix(col, cLit, cMask);
+                // Lightweight 2-layer painted cumulus horizon bank (no atan() overhead)
+                if (h > 0.015 && h < 0.30) {
+                  float w1 = sin(dir.x * 6.5 + dir.z * 4.2) * 0.58 + cos(dir.x * 13.0 - dir.z * 9.5) * 0.42;
+                  float cTop1 = 0.092 + w1 * 0.052;
+                  float cloud1 = smoothstep(0.015, 0.052, h) * (1.0 - smoothstep(cTop1 - 0.032, cTop1 + 0.018, h));
+                  float w2 = sin(dir.x * 9.0 - dir.z * 7.5 + 1.4);
+                  float cTop2 = 0.145 + w2 * 0.038;
+                  float cloud2 = smoothstep(0.06, 0.10, h) * (1.0 - smoothstep(cTop2 - 0.025, cTop2 + 0.022, h)) * 0.48;
+                  float cMask = clamp(cloud1 * 0.66 + cloud2, 0.0, 0.76) * uDayFactor;
+                  vec3 cLit = mix(vec3(0.94, 0.97, 1.0), vec3(1.0, 0.94, 0.82), sunDot * 0.65);
+                  col = mix(col, cLit, cMask);
+                }
               }
 
-              if (uNightFactor > 0.08 && h > 0.03) {
-                // Scenic silver full moon + double halo framed in north-west night sky
-                vec3 moonD = normalize(vec3(-0.27, 0.25, -0.93));
+              if (uNightFactor > 0.08 && h > 0.02) {
+                // Scenic silver full moon + double halo framed in both ground & aerial night shots
+                vec3 moonD = normalize(vec3(-0.26, 0.14, -0.95));
                 float moonDot = max(dot(dir, moonD), 0.0);
                 float m2 = moonDot * moonDot;
                 float m16 = (m2 * m2) * (m2 * m2);
-                col += vec3(0.45, 0.62, 0.88) * (m16 * m16) * 0.45 * uNightFactor;
+                col += vec3(0.45, 0.62, 0.88) * (m16 * m16) * 0.48 * uNightFactor;
                 col += vec3(0.75, 0.88, 1.0) * smoothstep(0.992, 0.9975, moonDot) * 0.55 * uNightFactor;
-                col += vec3(0.96, 0.98, 1.0) * smoothstep(0.9980, 0.9989, moonDot) * 1.15 * uNightFactor;
+                col += vec3(0.96, 0.98, 1.0) * smoothstep(0.9980, 0.9989, moonDot) * 1.20 * uNightFactor;
 
                 // Subtle diagonal Milky Way band
                 float mwAxis = dot(dir, normalize(vec3(0.46, 0.62, -0.63)));
@@ -1546,7 +1546,8 @@
         state.scene.add(terrain);
 
         // Localized Mirror Lake Depth-Gradient Stylized Water Shader
-        const waterGeo = new THREE.PlaneGeometry(108, 108, 22, 22);
+        const wSegs = state.isSoftwareGPU ? 14 : 22;
+        const waterGeo = new THREE.PlaneGeometry(108, 108, wSegs, wSegs);
         waterGeo.rotateX(-Math.PI / 2);
         const wPos = waterGeo.attributes.position;
         const wDepth = new Float32Array(wPos.count);
@@ -1599,9 +1600,11 @@
               vec3 col = mix(shallowCol, deepCol, dT);
               col = mix(col, vec3(0.68, 0.45, 0.36), uSunsetFactor * 0.28);
 
-              // Subtle animated wave sparkle
-              float rip = sin(vWorldXZ.x * 0.55 + uTime * 1.8) * cos(vWorldXZ.y * 0.52 - uTime * 1.4);
-              col += vec3(0.16, 0.24, 0.26) * smoothstep(0.55, 0.96, rip) * (0.28 + 0.52 * uDayFactor);
+              // Organic dual-angle flowing wave highlights (zero grid polka-dots)
+              float wA = sin(vWorldXZ.x * 0.35 + vWorldXZ.y * 0.62 + uTime * 1.55);
+              float wB = sin(vWorldXZ.x * 0.78 - vWorldXZ.y * 0.41 - uTime * 1.15);
+              float rip = (wA + wB) * 0.5;
+              col += vec3(0.14, 0.23, 0.26) * smoothstep(0.58, 0.96, rip) * (0.24 + 0.48 * uDayFactor);
 
               // Crisp animated shoreline foam rim
               float shoreBand = 1.0 - smoothstep(0.18, 0.82, vDepth);
@@ -2389,7 +2392,6 @@
           dummy.position.y = t.y + 4.0 * t.s; dummy.updateMatrix(); pCone1.setMatrixAt(i, dummy.matrix);
           dummy.position.y = t.y + 6.4 * t.s; dummy.updateMatrix(); pCone2.setMatrixAt(i, dummy.matrix);
           if (i % 2 === 0) addObstacle(t.x, t.z, 0.55 * t.s);
-          if (Math.hypot(t.x - LANDMARKS.village.x, t.z - LANDMARKS.village.z) < 88) addCastShadow(t.x, t.y + 0.12, t.z, 3.2 * t.s, 6.2 * t.s);
         });
         state.pineInsts = [pTrunk, pCone1, pCone2];
         state.scene.add(pTrunk, pCone1, pCone2);
@@ -2403,7 +2405,6 @@
           dummy.position.y = t.y + 4.2 * t.s; dummy.scale.set(t.s * 1.12, t.s * 0.9, t.s * 1.12); dummy.updateMatrix();
           bCrown.setMatrixAt(i, dummy.matrix);
           if (i % 2 === 0) addObstacle(t.x, t.z, 0.6 * t.s);
-          if (Math.hypot(t.x - LANDMARKS.village.x, t.z - LANDMARKS.village.z) < 88) addCastShadow(t.x, t.y + 0.12, t.z, 3.6 * t.s, 5.8 * t.s);
         });
         state.broadInsts = [bTrunk, bCrown];
         state.scene.add(bTrunk, bCrown);
@@ -2473,21 +2474,21 @@
 
         const g = new THREE.Group();
         const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(1.05, 0.34, 17, 12, 1, true),
+          new THREE.CylinderGeometry(0.14, 0.62, 14, 12, 1, true),
           new THREE.MeshBasicMaterial({
-            map: beaconGradTex, transparent: true, opacity: 0.44,
+            map: beaconGradTex, transparent: true, opacity: 0.46,
             side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
           })
         );
-        beam.position.y = 8.6;
+        beam.position.y = 7.1;
         const beamCore = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.18, 0.12, 12, 8, 1, true),
+          new THREE.CylinderGeometry(0.05, 0.22, 10, 8, 1, true),
           new THREE.MeshBasicMaterial({
-            map: beaconGradTex, transparent: true, opacity: 0.52,
+            map: beaconGradTex, transparent: true, opacity: 0.56,
             side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
           })
         );
-        beamCore.position.y = 6.2;
+        beamCore.position.y = 5.1;
         const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
         diamond.position.y = 3.5;
         const ring = new THREE.Mesh(
@@ -3162,7 +3163,7 @@
           const fz = state.camera.position.z + Math.cos(state.cam.yaw) * 32;
           const fy = Math.max(state.camera.position.y + 34, getTerrainMeshHeight(fx, fz) + 30);
           state.cam.freePos.set(fx, fy, fz);
-          state.cam.pitch = 0.31;
+          state.cam.pitch = 0.26;
           elMode.textContent = 'Aerial'; elMode.className = 'mode-pill aerial';
           showToast('🎥 Aerial Free Cam · WASD Fly · Q/E Altitude · C Return');
         } else {
@@ -3687,6 +3688,9 @@
       const colHorDay    = new THREE.Color(0x8ecbf2);
       const colHorSunset = new THREE.Color(0xf28b50);
       const colHorNight  = new THREE.Color(0x121d38);
+      const colBotDay    = new THREE.Color(0x4b7496);
+      const colBotSunset = new THREE.Color(0x5c3e45);
+      const colBotNight  = new THREE.Color(0x0a1224);
       const colSunDay    = new THREE.Color(0xfff2d2);
       const colSunSet    = new THREE.Color(0xff9f52);
       const colMoon      = new THREE.Color(0x9ec5f8);
@@ -3716,6 +3720,7 @@
         state.skyMat.uniforms.uDayFactor.value = 1.0 - nightFactor;
         state.skyMat.uniforms.uTopColor.value.copy(colTopNight).lerp(colTopDay, dayFactor).lerp(colTopSunset, sunsetFactor * 0.72);
         state.skyMat.uniforms.uHorizonColor.value.copy(colHorNight).lerp(colHorDay, dayFactor).lerp(colHorSunset, sunsetFactor * 0.85);
+        state.skyMat.uniforms.uBottomColor.value.copy(colBotNight).lerp(colBotDay, dayFactor).lerp(colBotSunset, sunsetFactor * 0.70);
         state.scene.fog.color.copy(state.skyMat.uniforms.uHorizonColor.value);
 
         // Smooth ambient tint for grass, wildflowers & clouds (natural night darkening without backface black artifacts!)
