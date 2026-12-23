@@ -1,0 +1,45 @@
+diff --git a/game/index.html b/game/index.html
+--- a/game/index.html
++++ b/game/index.html
+@@ -455,7 +455,7 @@
+ 
+       // Valley Thermal Updrafts (ride with Wind-Glider!)
+       const THERMALS = [
+-        { x: -14, z: -12, r: 6.5, h: 38, baseY: 0 },
++        { x: -24, z: -14, r: 6.5, h: 38, baseY: 0 },
+         { x: 24,  z: 10,  r: 6.5, h: 38, baseY: 0 },
+         { x: 66,  z: -54, r: 6.5, h: 42, baseY: 0 },
+         { x: -56, z: -50, r: 6.5, h: 40, baseY: 0 }
+@@ -2537,10 +2537,10 @@
+ 
+         // 4 Valley Thermal Updrafts (single InstancedMesh = 1 Draw Call)
+         THERMALS.forEach((th) => { th.baseY = getTerrainMeshHeight(th.x, th.z); });
+-        const thGeo = new THREE.TorusGeometry(4.6, 0.14, 5, 16);
++        const thGeo = new THREE.TorusGeometry(4.6, 0.055, 5, 16);
+         thGeo.rotateX(Math.PI / 2);
+         const thMat = new THREE.MeshBasicMaterial({
+-          color: 0xcffafe, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending
++          color: 0xcffafe, transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending
+         });
+         const thInst = new THREE.InstancedMesh(thGeo, thMat, THERMALS.length * 3);
+         thInst.frustumCulled = false;
+@@ -3919,7 +3919,9 @@
+           const tx = _camTarget.x + dirX * dTest;
+           const ty = _camTarget.y + dirY * dTest;
+           const tz = _camTarget.z + dirZ * dTest;
+-          if (isCamPointBlocked(tx, tz, 0.65) || ty < getTerrainMeshHeight(tx, tz) + 0.45) {
++          const terrainH = getTerrainMeshHeight(tx, tz);
++          const terrainBlocks = cam.pitch >= 0.05 ? (ty < terrainH + 0.45) : (terrainH > _camTarget.y - 0.15);
++          if (isCamPointBlocked(tx, tz, 0.65) || terrainBlocks) {
+             safeDist = Math.max(2.4, ((s - 1) / 6) * desiredDist);
+             break;
+           }
+@@ -4091,6 +4093,8 @@
+ 
+         // Animate Valley Thermal Updraft Rings (1 InstancedMesh) + spiral wind wisps
+         if (state.thermalInst) {
++          const targetThOp = state.player.gliding ? 0.30 : 0.08;
++          state.thermalInst.material.opacity = lerp(state.thermalInst.material.opacity, targetThOp, Math.min(1, dt * 6));
+           let ti = 0;
+           for (let i = 0; i < THERMALS.length; i++) {
+             const th = THERMALS[i];
