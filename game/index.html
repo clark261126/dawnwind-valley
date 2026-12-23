@@ -1037,14 +1037,14 @@
         if (!r) return;
         const dpr = window.devicePixelRatio || 1;
         if (tier === 'eco') {
-          r.setPixelRatio(state.isSoftwareGPU ? 0.50 : 0.85);
+          r.setPixelRatio(state.isSoftwareGPU ? 0.66 : 0.85);
           r.shadowMap.enabled = false;
           state.sunLight.castShadow = false;
-          state.camera.far = 345;
+          state.camera.far = 305;
           state.camera.updateProjectionMatrix();
-          if (state.grassInst) state.grassInst.count = Math.floor(state.grassCountMax * 0.55);
-          state.pineInsts.forEach((m) => { m.count = Math.floor(m.userData.maxCount * 0.78); });
-          state.broadInsts.forEach((m) => { m.count = Math.floor(m.userData.maxCount * 0.78); });
+          if (state.grassInst) state.grassInst.count = Math.floor(state.grassCountMax * 0.58);
+          state.pineInsts.forEach((m) => { m.count = Math.floor(m.userData.maxCount * 0.72); });
+          state.broadInsts.forEach((m) => { m.count = Math.floor(m.userData.maxCount * 0.72); });
         } else if (tier === 'balanced') {
           r.setPixelRatio(Math.min(dpr, 1.15));
           r.shadowMap.enabled = true;
@@ -1549,6 +1549,22 @@
         plazaTop.rotation.x = -Math.PI / 2;
         plazaTop.position.set(vx, vy + 0.20, vz);
         plazaTop.receiveShadow = true;
+        // South Entrance Stepping-Stone Path & Flanking Pebbles (batched, 0 extra draw calls)
+        for (let i = 0; i < 9; i++) {
+          const sz = vz + 13.0 + i * 1.32;
+          const sx = vx + Math.sin(i * 1.15) * 0.42;
+          const sy = getTerrainMeshHeight(sx, sz);
+          const sr = 0.88 + (i % 3) * 0.14;
+          const sm = new THREE.Matrix4().makeTranslation(sx, sy + 0.03, sz);
+          addBatchedCyl(MAT.stone, sr, sr * 1.08, 0.12, 7, new THREE.Vector3(0, 0, 0), i * 0.7, sm);
+          if (i % 2 === 0) {
+            const side = i % 4 === 0 ? -1 : 1;
+            const px = sx + side * (1.45 + (i % 3) * 0.25);
+            const pz = sz + 0.35;
+            const pm = new THREE.Matrix4().makeTranslation(px, getTerrainMeshHeight(px, pz) + 0.04, pz);
+            addBatchedCyl(MAT.stone, 0.28, 0.38, 0.16, 6, new THREE.Vector3(0, 0, 0), i * 1.2, pm);
+          }
+        }
         state.scene.add(plazaTop);
 
         // North Entrance Archway + Festive Bunting
@@ -1579,19 +1595,20 @@
         addBuntingSpan(vx + 8.1, vy + 3.45, vz - 8.5, vx + 4.0, ay + 4.85, vz - 13.5, 7);
 
         // Iconic Hillside Windmill (West-North knoll, visible right from spawn!)
-        const mx = -24, mz = -2, my = getTerrainMeshHeight(mx, mz);
+        const mx = -16, mz = -26, my = getTerrainMeshHeight(mx, mz), millScale = 0.72;
+        const millS = new THREE.Vector3(millScale, millScale, millScale);
         const millM = new THREE.Matrix4().compose(
           new THREE.Vector3(mx, my, mz),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.55),
-          _sOne
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.32),
+          millS
         );
         addBatchedCyl(MAT.stone, 3.2, 3.9, 3.6, 8, new THREE.Vector3(0, 1.8, 0), 0, millM);
         addBatchedCyl(MAT.plaster, 2.2, 3.1, 7.6, 8, new THREE.Vector3(0, 7.4, 0), 0, millM);
         addBatchedCone(MAT.roofClay, 3.0, 3.2, 8, new THREE.Vector3(0, 12.6, 0), 0, millM);
         addBatchedBox(MAT.darkWood, 1.3, 2.2, 0.3, new THREE.Vector3(0, 1.1, 3.5), 0, millM);
         addBatchedBox(MAT.windowGlow, 0.9, 1.0, 0.3, new THREE.Vector3(0, 6.2, 2.75), 0, millM);
-        contactShadowSpots.push({ x: mx, y: my + 0.16, z: mz, sx: 9.2, sz: 9.2, rot: 0 });
-        addObstacle(mx, mz, 3.8);
+        contactShadowSpots.push({ x: mx, y: my + 0.16, z: mz, sx: 9.2 * millScale, sz: 9.2 * millScale, rot: 0 });
+        addObstacle(mx, mz, 3.8 * millScale);
 
         // Animated Windmill Rotor Sails
         const rotorHub = new THREE.Group();
@@ -1609,8 +1626,9 @@
           rotorHub.add(arm);
         }
         const rotorWrap = new THREE.Group();
-        rotorWrap.position.set(mx, my + 10.1, mz);
-        rotorWrap.rotation.y = 0.55;
+        rotorWrap.position.set(mx, my + 10.1 * millScale, mz);
+        rotorWrap.rotation.y = 0.32;
+        rotorWrap.scale.setScalar(millScale);
         rotorHub.position.z = 2.6;
         rotorWrap.add(rotorHub);
         state.scene.add(rotorWrap);
@@ -1623,6 +1641,7 @@
         addBatchedBox(MAT.darkWood, 0.18, 2.3, 0.18, new THREE.Vector3(1.25, 1.9, 0), 0, wm);
         addBatchedCone(MAT.roofClay, 2.15, 1.35, 4, new THREE.Vector3(0, 3.45, 0), Math.PI / 4, wm);
         contactShadowSpots.push({ x: vx, y: vy + 0.22, z: vz, sx: 4.5, sz: 4.5, rot: 0 });
+        state._wellPos = new THREE.Vector3(vx, vy + 1.45, vz);
         addObstacle(vx, vz, 1.8);
 
         // Market Stall & Crates
@@ -1683,6 +1702,10 @@
           });
           contactShadowSpots.push({ x: hx, y: hy + 0.16, z: hz, sx: hs.w * 1.48, sz: hs.d * 1.48, rot: hs.rot });
           addObstacle(hx, hz, Math.max(hs.w, hs.d) * 0.56);
+          state._chimneys = state._chimneys || [];
+          const cs = Math.cos(hs.rot), sn = Math.sin(hs.rot);
+          const cx0 = hs.w * 0.25, cz0 = -hs.d * 0.2;
+          state._chimneys.push(new THREE.Vector3(hx + cx0 * cs + cz0 * sn, hy + 0.72 + hs.h + 2.95, hz - cx0 * sn + cz0 * cs));
         });
 
         // Timber Fences
@@ -1965,16 +1988,18 @@
         }
 
         for (let i = 0; i < 1850 && grassData.length < state.grassCountMax; i++) {
-          const nearVillage = i < 400;
-          const x = nearVillage ? (rand() - 0.5) * 84 : (rand() - 0.5) * (CONFIG.worldSize - 64);
-          const z = nearVillage ? (rand() - 0.5) * 84 + 12 : (rand() - 0.5) * (CONFIG.worldSize - 64);
+          const inSpawnFg = i < 170;
+          const nearVillage = !inSpawnFg && i < 520;
+          const x = inSpawnFg ? LANDMARKS.village.x + (rand() - 0.5) * 34 : (nearVillage ? (rand() - 0.5) * 84 : (rand() - 0.5) * (CONFIG.worldSize - 64));
+          const z = inSpawnFg ? LANDMARKS.village.z + 12.6 + rand() * 16.5 : (nearVillage ? (rand() - 0.5) * 84 + 12 : (rand() - 0.5) * (CONFIG.worldSize - 64));
+          if (inSpawnFg && Math.abs(x - LANDMARKS.village.x) < 1.85) continue;
           const y = getTerrainMeshHeight(x, z);
           if (y < CONFIG.waterLevel + 1.0 || y > 21.0) continue;
           if (Math.hypot(x - LANDMARKS.village.x, z - LANDMARKS.village.z) < 12.8) continue;
           if (Math.hypot(x - LANDMARKS.castle.x, z - LANDMARKS.castle.z) < 22) continue;
           if (isNearRoad(x, z, 3.6)) continue;
-          grassData.push({ x, y, z, s: 0.75 + rand() * 0.75, ry: rand() * 6.28 });
-          if (flowerData.length < 220 && rand() < 0.24) {
+          grassData.push({ x, y, z, s: (inSpawnFg ? 0.85 : 0.75) + rand() * 0.8, ry: rand() * 6.28 });
+          if (flowerData.length < 220 && rand() < (inSpawnFg ? 0.45 : 0.24)) {
             flowerData.push({ x: x + (rand() - 0.5) * 0.5, y, z: z + (rand() - 0.5) * 0.5, c: Math.floor(rand() * 4), ry: rand() * 6.28 });
           }
         }
@@ -2187,12 +2212,12 @@
       // 10. PARTICLE POOL (DUST, NITRO, GLIDER TRAILS, FIREWORKS)
       // ============================================================
       const partGeo = new THREE.BoxGeometry(0.34, 0.34, 0.34);
-      function spawnParticle(pos, vel, colorHex, scale, life) {
+      function spawnParticle(pos, vel, colorHex, scale, life, grav) {
         if (state.particles.length > 72) return;
         const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 }));
         m.position.copy(pos); m.scale.setScalar(scale || 1);
         state.scene.add(m);
-        state.particles.push({ mesh: m, vel, life, maxLife: life });
+        state.particles.push({ mesh: m, vel, life, maxLife: life, grav: grav !== undefined ? grav : 9.5, baseScale: scale || 1 });
       }
       function spawnBurst(origin, palette, count, spread) {
         for (let i = 0; i < count; i++) {
@@ -2206,6 +2231,22 @@
         }
       }
       function updateParticles(dt) {
+        state._fxAcc = (state._fxAcc || 0) + dt;
+        const fxStep = state.quality === 'eco' ? 0.44 : 0.28;
+        if (state._fxAcc >= fxStep) {
+          state._fxAcc = 0;
+          if (Math.hypot(state.camera.position.x - LANDMARKS.village.x, state.camera.position.z - LANDMARKS.village.z) < 95) {
+            if (state._chimneys && state._chimneys.length) {
+              state._chimIdx = ((state._chimIdx || 0) + 1) % state._chimneys.length;
+              const cp = state._chimneys[state._chimIdx];
+              spawnParticle(new THREE.Vector3(cp.x + (Math.random() - 0.5) * 0.25, cp.y, cp.z + (Math.random() - 0.5) * 0.25), new THREE.Vector3(0.42 + Math.random() * 0.25, 0.95 + Math.random() * 0.35, 0.15), 0xe6e9ef, 1.15, 2.5, -0.45);
+            }
+            if (state._wellPos) {
+              const wp = state._wellPos;
+              spawnParticle(new THREE.Vector3(wp.x + (Math.random() - 0.5) * 0.9, wp.y, wp.z + (Math.random() - 0.5) * 0.9), new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.85 + Math.random() * 0.4, (Math.random() - 0.5) * 0.25), Math.random() < 0.5 ? 0x7dd3fc : 0xfde68a, 0.42, 1.65, -0.25);
+            }
+          }
+        }
         for (let i = state.particles.length - 1; i >= 0; i--) {
           const pt = state.particles[i];
           pt.life -= dt;
@@ -2213,11 +2254,11 @@
             state.scene.remove(pt.mesh); pt.mesh.material.dispose(); state.particles.splice(i, 1);
             continue;
           }
-          pt.vel.y -= 9.5 * dt;
+          pt.vel.y -= pt.grav * dt;
           pt.mesh.position.addScaledVector(pt.vel, dt);
           const ratio = pt.life / pt.maxLife;
-          pt.mesh.material.opacity = ratio;
-          pt.mesh.scale.setScalar(0.35 + ratio * 0.9);
+          pt.mesh.material.opacity = pt.grav < 0 ? ratio * 0.58 : ratio;
+          pt.mesh.scale.setScalar(pt.grav < 0 ? pt.baseScale * (1.3 - ratio * 0.55) : (0.35 + ratio * 0.9));
         }
       }
 
@@ -2617,11 +2658,17 @@
       function toggleCameraMode() {
         if (state.cam.mode === 'third') {
           state.cam.mode = 'free';
-          state.cam.freePos.copy(state.camera.position).add(new THREE.Vector3(0, 3, 0));
+          state.cam._savedPitch = state.cam.pitch;
+          const fx = state.camera.position.x + Math.sin(state.cam.yaw) * 22;
+          const fz = state.camera.position.z + Math.cos(state.cam.yaw) * 22;
+          const fy = Math.max(state.camera.position.y + 28, getTerrainMeshHeight(fx, fz) + 24);
+          state.cam.freePos.set(fx, fy, fz);
+          state.cam.pitch = 0.42;
           elMode.textContent = 'Aerial'; elMode.className = 'mode-pill aerial';
           showToast('🎥 Aerial Free Cam · WASD Fly · Q/E Altitude · C Return');
         } else {
           state.cam.mode = 'third';
+          if (state.cam._savedPitch !== undefined) state.cam.pitch = state.cam._savedPitch;
           elMode.textContent = state.player.inVehicle ? 'Driving' : (state.player.gliding ? 'Gliding' : 'On Foot');
           elMode.className = state.player.inVehicle ? 'mode-pill driving' : (state.player.gliding ? 'mode-pill gliding' : 'mode-pill');
         }
@@ -3307,7 +3354,7 @@
           compassAcc = 0; renderCompass(actor);
         }
         minimapAcc += dt;
-        if (minimapAcc >= (state.quality === 'eco' ? 0.17 : 0.10)) {
+        if (minimapAcc >= (state.quality === 'eco' ? 0.22 : 0.10)) {
           minimapAcc = 0; renderMinimap(elapsed);
         }
 
